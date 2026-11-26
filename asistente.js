@@ -1,9 +1,9 @@
 // Asistentes para crear: una pregunta a la vez, con guía y sin formularios largos.
 // Sirve para tarea, cliente y proyecto. Enter avanza, Esc cierra, cada respuesta se puede corregir en el resumen.
 import { html, useState, useEffect, useLayoutEffect, useRef } from 'https://unpkg.com/htm@3.1.1/preact/standalone.module.js';
-import { hoyISO, sumarDias, SALUD, CARITAS, COLORES_CLIENTE } from './datos.js?v=202611252130';
-import { crear, nuevaVacia, crearCliente, crearProyecto } from './store.js?v=202611252130';
-import { I, Avatar, fechaRelativa, fechaCorta } from './ui.js?v=202611252130';
+import { hoyISO, sumarDias, SALUD, CARITAS, COLORES_CLIENTE, PRIORIDADES, ETAPAS_CLIENTE } from './datos.js?v=202611262300';
+import { crear, nuevaVacia, crearCliente, crearProyecto } from './store.js?v=202611262300';
+import { I, Avatar, LogoCliente, fechaRelativa, fechaCorta } from './ui.js?v=202611262300';
 
 // ---------- Opciones de fecha que entiende cualquiera ----------
 function opcionesFecha(conSinFecha) {
@@ -140,10 +140,14 @@ export function AsistenteTarea({ ctx, inicial = {}, cerrar }) {
     { id: 'cliente', tipo: 'opciones', corto: 'Cliente', pregunta: '¿Para qué cliente?', opciones: opsCliente, falta: 'Elige un cliente (o Spark si es interno).',
       resumen: (x) => db.clientes.find((c) => c.id === x)?.nombre },
     { id: 'proyecto', tipo: 'opciones', corto: 'Proyecto', pregunta: '¿De qué proyecto?', si: (v) => proyectosDe(v.cliente).length > 1,
-      opciones: (v) => proyectosDe(v.cliente).map((p) => ({ id: p.id, nombre: p.nombre })), resumen: (x) => db.proyectos.find((p) => p.id === x)?.nombre },
+      ayuda: 'Toda tarea va ligada a su proyecto para que no se pierda si alguien deja el equipo.',
+      opciones: (v) => proyectosDe(v.cliente).filter((p) => p.fase !== 'terminado').sort((a, b) => a.id.startsWith('g-') - b.id.startsWith('g-')).map((p) => ({ id: p.id, nombre: p.id.startsWith('g-') ? 'General (aún sin proyecto)' : p.nombre })),
+      resumen: (x) => db.proyectos.find((p) => p.id === x)?.nombre },
     { id: 'responsable', tipo: 'opciones', corto: 'Quién', pregunta: '¿Quién la hace?', ayuda: 'Le llega un aviso si no eres tú.',
       opciones: db.personas.map((p) => ({ id: p.id, nombre: p.id === yo ? 'Yo' : p.corto, sub: p.puesto, persona: p })), resumen: (x) => (x === yo ? 'Yo' : nombreP(x)) },
     { id: 'fecha', tipo: 'fecha', corto: 'Para cuándo', pregunta: '¿Para cuándo?', falta: 'Elige una fecha.', resumen: (x) => fechaRelativa(x) },
+    { id: 'prioridad', tipo: 'opciones', corto: 'Prioridad', pregunta: '¿Qué tan urgente es?', falta: 'Elige una prioridad.',
+      opciones: PRIORIDADES.map((p) => ({ id: p.id, nombre: p.nombre })), resumen: (x) => PRIORIDADES.find((p) => p.id === x)?.nombre },
   ];
   const Vista = ({ v }) => {
     const c = db.clientes.find((x) => x.id === v.cliente);
@@ -155,7 +159,7 @@ export function AsistenteTarea({ ctx, inicial = {}, cerrar }) {
     inicial=${{ responsable: ctx.persona || yo, fecha: undefined, ...inicial }}
     alCrear=${(v) => {
       const proyecto = v.proyecto && proyectosDe(v.cliente).some((p) => p.id === v.proyecto) ? v.proyecto : 'g-' + v.cliente;
-      const a = crear(nuevaVacia(v.responsable, { titulo: v.titulo.trim(), cliente: v.cliente, proyecto, fecha: v.fecha, esfuerzo: 'S', asignadaPor: yo }), yo);
+      const a = crear(nuevaVacia(v.responsable, { titulo: v.titulo.trim(), cliente: v.cliente, proyecto, fecha: v.fecha, prioridad: v.prioridad || 'media', esfuerzo: 'S', asignadaPor: yo }), yo);
       ctx.setUltimoCliente(v.cliente);
       ctx.toast(a.responsable === yo ? 'Tarea creada' : `Tarea creada para ${nombreP(a.responsable)}`, { texto: 'Ver', f: () => ctx.abrir(a.id) });
     }} />`;
@@ -170,16 +174,17 @@ export function AsistenteCliente({ ctx, cerrar }) {
     { id: 'color', tipo: 'color', corto: 'Color', pregunta: 'Elige su color', ayuda: 'Así lo reconoces en todo el Portal.', resumen: (x) => html`<i class="bolita" style=${`--c:${x}`}></i>` },
     { id: 'responsable', tipo: 'opciones', corto: 'Lleva la cuenta', pregunta: '¿Quién lleva la cuenta?',
       opciones: db.personas.map((p) => ({ id: p.id, nombre: p.id === yo ? 'Yo' : p.corto, sub: p.puesto, persona: p })), resumen: (x) => db.personas.find((p) => p.id === x)?.corto },
-    { id: 'salud', tipo: 'salud', corto: 'Cómo va', pregunta: '¿Cómo va la relación?', resumen: (x) => SALUD.find((s) => s.id === x)?.nombre },
-    { id: 'satisfaccion', tipo: 'caritas', corto: 'Satisfacción', pregunta: '¿Qué tan contento está?', ayuda: 'Lo puedes actualizar cada mes desde su carpeta.', resumen: (x) => (x ? CARITAS[x - 1] : 'Aún no sé') },
+    { id: 'etapa', tipo: 'opciones', corto: 'Etapa', pregunta: '¿En qué etapa está?', ayuda: 'El semáforo se calcula solo con la entrega a tiempo.',
+      opciones: ETAPAS_CLIENTE.map((e) => ({ id: e.id, nombre: e.nombre, sub: e.ayuda })), resumen: (x) => ETAPAS_CLIENTE.find((e) => e.id === x)?.nombre },
+    { id: 'satisfaccion', tipo: 'caritas', corto: 'Satisfacción', pregunta: '¿Qué tan contento está?', ayuda: 'Lo puedes actualizar cada mes desde su ficha.', resumen: (x) => (x ? CARITAS[x - 1] : 'Aún no sé') },
   ];
-  const Vista = ({ v }) => html`<div class="folder mini" style=${`--c:${v.color}`}><span class="f-tab"></span><span class="f-papel"></span><span class="f-frente"><b>${v.nombre}</b></span></div>`;
+  const Vista = ({ v }) => html`<div class="cli-card mini" style=${`--c:${v.color}`}><${LogoCliente} c=${{ nombre: v.nombre || '?', color: v.color }} /><b>${v.nombre}</b></div>`;
   return html`<${Asistente} titulo="Nuevo cliente" textoCrear="Crear cliente" pasos=${pasos} Vista=${Vista} cerrar=${cerrar}
-    inicial=${{ color: libre, responsable: yo, salud: undefined, satisfaccion: undefined }}
+    inicial=${{ color: libre, responsable: yo, etapa: 'activo', satisfaccion: undefined }}
     alCrear=${(v) => {
       if (db.clientes.some((c) => c.nombre.toLowerCase() === v.nombre.trim().toLowerCase())) { ctx.toast('Ya existe un cliente con ese nombre'); return false; }
       const c = crearCliente(v, yo);
-      ctx.toast(`${c.nombre} ya está en el archivero`, { texto: 'Abrir', f: () => { location.hash = '#/cliente/' + c.id; } });
+      ctx.toast(`${c.nombre} ya está en Clientes`, { texto: 'Abrir', f: () => { location.hash = '#/cliente/' + c.id; } });
     }} />`;
 }
 

@@ -1,25 +1,29 @@
 import { html, render, useState, useEffect, useRef, useCallback, useErrorBoundary } from 'https://unpkg.com/htm@3.1.1/preact/standalone.module.js';
-import { ESTATUS, CAPACIDAD_SEMANA, hoyISO, sumarDias } from './datos.js?v=202611252130';
+import { ESTATUS, CAPACIDAD_SEMANA, hoyISO, sumarDias } from './datos.js?v=202611262300';
 import {
   store, vigentes, participa, siguienteEstatus, cambiarEstatus, alternarFoco, archivar, restaurar,
   borrarDefinitivo, marcarAvisosLeidos, horasEstimadas, esAdmin, mover, visiblePara, actualizar, prefsDe, sinLeerChat, historialGlobal, errorGuardado,
-  conectarNube, nube, escucharNube, reintentarSubida, refrescarPersonas, enFiltroInicio } from './store.js?v=202611252130';
-import { I, Anillo, Avatar, fechaRelativa, haceCuanto } from './ui.js?v=202611252130';
-import { CajonActividad, HojaMotivo } from './actividad.js?v=202611252130';
-import { AltaRapida } from './mecha.js?v=202611252130';
-import { Inicio } from './vistas.js?v=202611252130';
-import { Pipeline, HojaMinuta } from './pipeline.js?v=202611252130';
-import { Archivero, DetalleCliente } from './archivero.js?v=202611252130';
-import { AsistenteTarea, AsistenteCliente, AsistenteProyecto, MenuCrear } from './asistente.js?v=202611252130';
-import { Chat } from './chat.js?v=202611252130';
-import { Login, NuevaClave, Pendiente, Cargando } from './login.js?v=202611252130';
-import { sesionActual, alCambiarSesion, miPerfil, salirNube, aprobarPersona, invitarPersona, cargarTodo, sincronizarNotion, marcarGoogle } from './nube.js?v=202611252130';
-import { Bienvenida as Conexiones } from './bienvenida.js?v=202611252130';
-import { Instalar } from './instalar.js?v=202611252130';
-import { notificar } from './avisos.js?v=202611252130';
-import { Bienvenida, Recorrido } from './tour.js?v=202611252130';
-import { useArrastre } from './arrastre.js?v=202611252130';
-import { Galeria } from './widgets.js?v=202611252130';
+  conectarNube, nube, escucharNube, reintentarSubida, refrescarPersonas, enFiltroInicio, reasignarTareas } from './store.js?v=202611262300';
+import { I, Anillo, Avatar, fechaRelativa, haceCuanto } from './ui.js?v=202611262300';
+import { CajonActividad, HojaMotivo } from './actividad.js?v=202611262300';
+import { AltaRapida } from './mecha.js?v=202611262300';
+import { Inicio } from './vistas.js?v=202611262300';
+import { Pipeline, HojaMinuta } from './pipeline.js?v=202611262300';
+import { Archivero, DetalleCliente } from './archivero.js?v=202611262300';
+import { Tablero } from './tablero.js?v=202611262300';
+import { Portafolio, DetalleProyecto } from './proyectos.js?v=202611262300';
+import { RecursosHumanos, areaDe } from './rh.js?v=202611262300';
+import { EditarPerfil, aplicarInterfaz } from './perfil.js?v=202611262300';
+import { AsistenteTarea, AsistenteCliente, AsistenteProyecto, MenuCrear } from './asistente.js?v=202611262300';
+import { Chat } from './chat.js?v=202611262300';
+import { Login, NuevaClave, Pendiente, Cargando } from './login.js?v=202611262300';
+import { sesionActual, alCambiarSesion, miPerfil, salirNube, aprobarPersona, invitarPersona, cargarTodo, sincronizarNotion, marcarGoogle } from './nube.js?v=202611262300';
+import { Bienvenida as Conexiones } from './bienvenida.js?v=202611262300';
+import { Instalar } from './instalar.js?v=202611262300';
+import { notificar, activarPush } from './avisos.js?v=202611262300';
+import { Bienvenida, Recorrido } from './tour.js?v=202611262300';
+import { useArrastre } from './arrastre.js?v=202611262300';
+import { Galeria } from './widgets.js?v=202611262300';
 
 function useStore() {
   const [, set] = useState(0);
@@ -71,6 +75,7 @@ function App() {
   const [instalar, setInstalar] = useState(false);
 
   useEffect(() => { document.documentElement.dataset.theme = tema; escribirLocal('ssam-equipo-tema', tema); }, [tema]);
+  const [editarPerfil, setEditarPerfil] = useState(false);
   useEffect(() => { escribirLocal('ssam-equipo-yo', yo); }, [yo]);
   useEffect(() => { setChat(null); setCajon(null); setMenuCrear(false); setMinuta(null); }, [ruta]);
 
@@ -91,11 +96,12 @@ function App() {
     mios.filter((n) => !vistos.current.has(n.id)).forEach((n) => {
       vistos.current.add(n.id);
       if (n.leido) return;
-      const accion = n.actividad ? { texto: 'Ver', f: () => setCajon({ id: n.actividad }) }
-        : n.minuta ? { texto: 'Ver minuta', f: () => setMinuta(n.minuta) }
+      const accion = n.accion === 'conexiones' ? { texto: 'Vincular', f: () => setBienvenida('conexiones') }
+        : n.actividad ? { texto: 'Ver', f: () => setCajon({ id: n.actividad }) }
+        : minutaDeAviso(n, db) ? { texto: 'Ver minuta', f: () => setMinuta(minutaDeAviso(n, db)) }
         : n.url ? { texto: 'Abrir', f: () => window.open(n.url, '_blank', 'noopener') } : null;
       toast(n.texto, accion);
-      if (document.hidden || n.tipo === 'importante') notificar(n.texto, { tag: n.id, url: n.url });
+      if (!n.push && (document.hidden || n.tipo === 'importante')) notificar(n.texto, { tag: n.clave || n.id, url: n.url }); // si vino del servidor, el teléfono ya lo recibió
     });
   }, [db.avisos, fase, yo]);
   // Arranque: con sesión de Supabase carga tus datos reales; sin sesión, pantalla de entrada (o la demo si la elegiste).
@@ -108,6 +114,7 @@ function App() {
       const p = await miPerfil(s.user.id);
       if (!p || p.permiso === 'pendiente') { setCorreoPend(s.user.email); setFase('pendiente'); return; }
       if (p.google_conectado) marcarGoogle(true);
+      activarPush(p.id); // si ya dio permiso de avisos, mantiene dado de alta este dispositivo
       await conectarNube(p);
       setYo(p.id);
       setFase('nube');
@@ -136,7 +143,9 @@ function App() {
 
   const persona = ruta.startsWith('/persona/') && db.personas.some((p) => p.id === ruta.split('/')[2]) ? ruta.split('/')[2] : yo;
   const clienteRuta = ruta.startsWith('/cliente/') ? decodeURIComponent(ruta.split('/')[2] || '') : null;
-  const vista = clienteRuta ? 'cliente' : { '/equipo': 'equipo', '/papelera': 'papelera', '/historial': 'historial', '/pipeline': 'pipeline', '/clientes': 'clientes' }[ruta] || 'dia';
+  const proyectoRuta = ruta.startsWith('/proyecto/') ? decodeURIComponent(ruta.split('/')[2] || '') : null;
+  const rhRuta = ruta === '/equipo' ? 'personas' : ruta.startsWith('/rh') ? (['documentos', 'personas'].includes(ruta.split('/')[2]) ? ruta.split('/')[2] : 'spark') : null;
+  const vista = clienteRuta ? 'cliente' : proyectoRuta ? 'proyecto' : rhRuta ? 'rh' : ruta.startsWith('/tablero') ? 'tablero' : { '/papelera': 'papelera', '/historial': 'historial', '/pipeline': 'pipeline', '/clientes': 'clientes', '/proyectos': 'proyectos' }[ruta] || 'dia';
   const vistaCal = prefsDe(yo).vista;
 
   const ctx = {
@@ -156,7 +165,7 @@ function App() {
       const de = a.estatus;
       const r = cambiarEstatus(a.id, siguienteEstatus(a.estatus), yo);
       if (!r.ok) return toast(r.motivo);
-      if (siguienteEstatus(de) === 'hecho') toast(r.repite ? 'Hecho · ya quedó la siguiente' : 'Hecho', { texto: 'Deshacer', f: () => cambiarEstatus(a.id, de, yo) });
+      if (siguienteEstatus(de) === 'hecho') toast(r.repite ? 'Terminada · ya quedó la siguiente' : 'Terminada', { texto: 'Deshacer', f: () => cambiarEstatus(a.id, de, yo) });
     },
     foco: (a) => { const r = alternarFoco(a.id, yo); if (!r.ok) toast('Máximo 3 en foco'); },
     abrirMenu: (ev, a) => {
@@ -197,6 +206,8 @@ function App() {
   const salir = () => { try { localStorage.removeItem('ssam-equipo-sesion'); } catch (_) { /* sin almacenamiento */ } setPerfil(false); setTour(null); if (enNube) salirNube(); else setFase('login'); };
 
   const yoP = db.personas.find((p) => p.id === yo);
+  const prefsYo = prefsDe(yo);
+  aplicarInterfaz(prefsYo); // barato e idempotente; aquí no puede ir un hook (hay returns antes). Incluye el menú abajo o a un lado.
   const misAvisos = db.avisos.filter((n) => n.para === yo);
   const sinLeer = misAvisos.filter((n) => !n.leido).length;
   const arrastrandoAlgo = !!arr && !arr.datos?.nodo;
@@ -219,13 +230,16 @@ function App() {
 
       <main class="principal">
         ${errorGuardado && html`<div class="aviso-guardado" role="alert">${I('alerta')}No se pudo guardar en este navegador. Descarga un respaldo desde tu perfil.</div>`}
-        <${Protegido} key=${vista + (clienteRuta || '')}>
+        <${Protegido} key=${vista + (clienteRuta || '') + (proyectoRuta || '')}>
           ${vista === 'dia' && html`<${Inicio} ...${ctx} />`}
           ${vista === 'pipeline' && html`<${Pipeline} ctx=${ctx} />`}
           ${vista === 'clientes' && html`<${Archivero} ctx=${ctx} />`}
           ${vista === 'cliente' && html`<${DetalleCliente} id=${clienteRuta} ctx=${ctx} />`}
+          ${vista === 'proyectos' && html`<${Portafolio} ctx=${ctx} />`}
+          ${vista === 'proyecto' && html`<${DetalleProyecto} id=${proyectoRuta} ctx=${ctx} />`}
           ${vista === 'historial' && html`<${Historial} db=${db} />`}
-          ${vista === 'equipo' && html`<${Equipo} db=${db} yo=${yo} enNube=${enNube} toast=${toast} />`}
+          ${vista === 'tablero' && html`<${Tablero} ctx=${ctx} pestana=${['entregas', 'orden'].includes(ruta.split('/')[2]) ? ruta.split('/')[2] : 'enfoque'} />`}
+          ${vista === 'rh' && html`<${RecursosHumanos} ctx=${ctx} pestana=${rhRuta} Personas=${html`<${Equipo} db=${db} yo=${yo} enNube=${enNube} toast=${toast} />`} />`}
           ${vista === 'papelera' && html`<${Papelera} db=${db} yo=${yo} toast=${toast} />`}
         <//>
       </main>
@@ -236,10 +250,11 @@ function App() {
           : html`
             <a href="#/" class="dock-it" aria-current=${vista === 'dia' && persona === yo ? 'page' : null} onClick=${() => setFecha(hoyISO())}>${I('inicio')}<span>Inicio</span></a>
             <a href="#/pipeline" class="dock-it" aria-current=${vista === 'pipeline' ? 'page' : null} data-tour="pipeline">${I('columnas')}<span>Pipeline</span></a>
+            <a href="#/tablero" class="dock-it" aria-current=${vista === 'tablero' ? 'page' : null}>${I('grafica')}<span>Tablero</span></a>
             <span class="rel"><button class="dock-mas" onClick=${() => setMenuCrear((v) => !v)} aria-label="Crear" aria-expanded=${menuCrear} data-tour="mas">${I('mas')}</button>
               ${menuCrear && html`<${MenuCrear} elegir=${(t) => ctx.crear(t, t === 'tarea' ? {} : clienteRuta && db.clientes.some((c) => c.id === clienteRuta) ? { cliente: clienteRuta } : {})} cerrar=${() => setMenuCrear(false)} />`}</span>
-            <a href="#/clientes" class="dock-it" aria-current=${vista === 'clientes' || vista === 'cliente' ? 'page' : null} data-tour="clientes">${I('carpeta')}<span>Clientes</span></a>
-            <a href="#/equipo" class="dock-it" aria-current=${vista === 'equipo' || persona !== yo ? 'page' : null}>${I('equipo')}<span>Equipo</span></a>`}
+            <a href="#/clientes" class="dock-it" aria-current=${['clientes', 'cliente', 'proyectos', 'proyecto'].includes(vista) ? 'page' : null} data-tour="clientes">${I('clientes')}<span>Clientes</span></a>
+            <a href="#/rh" class="dock-it" aria-current=${vista === 'rh' || persona !== yo ? 'page' : null}>${I('rh')}<span>RH</span></a>`}
       </nav>
 
       ${arr && html`<div class="fantasma-arr" style=${`left:${arr.x}px;top:${arr.y}px;--c:${arr.color || 'var(--chispa)'}`}><i></i>${arr.etiqueta}</div>`}
@@ -251,12 +266,13 @@ function App() {
         setBienvenida(null);
         if (!leerLocal('ssam-equipo-tour-' + yo, '')) { escribirLocal('ssam-equipo-tour-' + yo, '1'); setTimeout(() => setTour('pasos'), 400); }
       }} />`}
-      ${instalar && html`<${Instalar} toast=${toast} cerrar=${() => setInstalar(false)} />`}
-      ${perfil && html`<${Perfil} instalar=${() => { setPerfil(false); setInstalar(true); }} conexiones=${() => { setPerfil(false); setBienvenida('conexiones'); }} enNube=${enNube} db=${db} yo=${yo} setYo=${(v) => { setYo(v); location.hash = '#/'; }} tema=${tema} setTema=${setTema} cerrar=${() => setPerfil(false)} toast=${toast} recorrido=${() => { setPerfil(false); location.hash = '#/'; setTour('pasos'); }} salir=${salir} />`}
+      ${instalar && html`<${Instalar} persona=${yo} toast=${toast} cerrar=${() => setInstalar(false)} />`}
+      ${editarPerfil && html`<${EditarPerfil} db=${db} yo=${yo} tema=${tema} setTema=${setTema} enNube=${enNube} toast=${toast} cerrar=${() => setEditarPerfil(false)} />`}
+      ${perfil && html`<${Perfil} personalizar=${() => { setPerfil(false); setEditarPerfil(true); }} instalar=${() => { setPerfil(false); setInstalar(true); }} conexiones=${() => { setPerfil(false); setBienvenida('conexiones'); }} enNube=${enNube} db=${db} yo=${yo} setYo=${(v) => { setYo(v); location.hash = '#/'; }} tema=${tema} setTema=${setTema} cerrar=${() => setPerfil(false)} toast=${toast} recorrido=${() => { setPerfil(false); location.hash = '#/'; setTour('pasos'); }} salir=${salir} />`}
       ${paleta && html`<${Paleta} db=${db} yo=${yo} cerrar=${() => setPaleta(false)} ctx=${ctx} setTema=${() => setTema(tema === 'dark' ? 'light' : 'dark')} />`}
-      ${avisos && html`<${Avisos} avisos=${misAvisos} yo=${yo} db=${db} abrir=${ctx.abrir} abrirMinuta=${ctx.abrirMinuta} cerrar=${() => setAvisos(false)} toast=${toast} />`}
+      ${avisos && html`<${Avisos} avisos=${misAvisos} yo=${yo} db=${db} abrir=${ctx.abrir} abrirMinuta=${ctx.abrirMinuta} conexiones=${() => setBienvenida('conexiones')} cerrar=${() => setAvisos(false)} toast=${toast} />`}
       ${chat && html`<${Chat} db=${db} yo=${yo} toast=${toast} cerrar=${() => setChat(null)} canalInicial=${chat.canal} />`}
-      ${tour === 'bienvenida' && html`<${Bienvenida} nombre=${yoP?.corto} empezar=${() => { location.hash = '#/'; setTour('pasos'); }} saltar=${cerrarTour} />`}
+      ${tour === 'bienvenida' && html`<${Bienvenida} nombre=${yoP?.corto} area=${areaDe(yo)?.nombre} verSpark=${() => { cerrarTour(); location.hash = '#/rh/spark'; }} empezar=${() => { location.hash = '#/'; setTour('pasos'); }} saltar=${cerrarTour} />`}
       ${tour === 'pasos' && html`<${Recorrido} terminar=${cerrarTour} />`}
       ${galeria && html`<${Galeria} db=${db} agregar=${galeria.agregar} cerrar=${() => setGaleria(null)} />`}
       ${asis?.tipo === 'tarea' && html`<${AsistenteTarea} ctx=${ctx} inicial=${asis.inicial} cerrar=${() => setAsis(null)} />`}
@@ -307,7 +323,7 @@ function Equipo({ db, yo, enNube, toast }) {
         const h = vigentes().filter((a) => a.responsable === p.id && a.estatus !== 'hecho' && a.fecha <= dom).reduce((s, a) => s + horasEstimadas(a), 0);
         return html`
           <a class="persona-card" key=${p.id} href=${p.id === yo ? '#/' : '#/persona/' + p.id}>
-            <span class="pc-av" style=${`--av:${p.color}`}>${p.nombre.split(' ').map((s) => s[0]).slice(0, 2).join('')}</span>
+            <span class="pc-av" style=${`--av:${p.color}`}>${p.foto ? html`<img src=${p.foto} alt="" referrerpolicy="no-referrer" />` : p.nombre.split(' ').map((s) => s[0]).slice(0, 2).join('')}</span>
             <span class="pc-n">${p.corto}</span>
             <span class="pc-p">${p.puesto}</span>
             <span class="pc-num num">${abiertas.length}${venc ? html`<em>${venc}</em>` : null}</span>
@@ -315,7 +331,29 @@ function Equipo({ db, yo, enNube, toast }) {
           </a>`;
       })}
     </div>
+    ${admin && html`<${Reasignar} db=${db} yo=${yo} toast=${toast} />`}
     ${enNube && admin && html`<${Accesos} db=${db} toast=${toast} />`}`;
+}
+
+// Si alguien deja el equipo o cambia de cuenta, sus tareas abiertas pasan a otra persona y siguen en su proyecto.
+function Reasignar({ db, yo, toast }) {
+  const [de, setDe] = useState('');
+  const [a, setA] = useState('');
+  const n = de ? vigentes().filter((x) => x.responsable === de && x.estatus !== 'hecho').length : 0;
+  const hacer = () => {
+    if (!de || !a || de === a) return toast('Elige de quién y a quién');
+    if (!confirm(`¿Pasar ${n} tareas abiertas de ${db.personas.find((p) => p.id === de)?.corto} a ${db.personas.find((p) => p.id === a)?.corto}? A quien las recibe le llega un aviso por cada una.`)) return;
+    toast(`Listo: ${reasignarTareas(de, a, yo)} tareas reasignadas`); setDe(''); setA('');
+  };
+  return html`<section class="tb-panel reasignar">
+    <h2>${I('repetir')}Reasignar tareas</h2>
+    <p class="tb-sub">Pasa todas las tareas abiertas de una persona a otra. Se quedan en su mismo proyecto y cliente.</p>
+    <div class="og-acc">
+      <select class="control chico" value=${de} onChange=${(e) => setDe(e.target.value)} aria-label="De quién"><option value="">De…</option>${db.personas.map((p) => html`<option key=${p.id} value=${p.id}>${p.corto}</option>`)}</select>
+      <select class="control chico" value=${a} onChange=${(e) => setA(e.target.value)} aria-label="A quién"><option value="">A…</option>${db.personas.filter((p) => p.id !== de).map((p) => html`<option key=${p.id} value=${p.id}>${p.corto}</option>`)}</select>
+      <button class="btn prim chico" disabled=${!de || !a || !n} onClick=${hacer}>${de ? `Reasignar ${n}` : 'Reasignar'}</button>
+    </div>
+  </section>`;
 }
 
 // ---------- Accesos (solo admin): aprobar a quien se registró y dar de alta correos ----------
@@ -441,13 +479,13 @@ function Protegido({ children }) {
   return children;
 }
 
-function Perfil({ enNube, db, yo, setYo, tema, setTema, cerrar, toast, recorrido, salir, conexiones, instalar }) {
+function Perfil({ enNube, db, yo, setYo, tema, setTema, cerrar, toast, recorrido, salir, conexiones, instalar, personalizar }) {
   const p = db.personas.find((x) => x.id === yo);
   return html`
     <div class="velo alto" onClick=${cerrar}></div>
     <div class="hoja" role="dialog" aria-modal="true" aria-label="Perfil">
       <div class="hoja-asa"></div>
-      <div class="perfil-cab"><${Avatar} p=${p} grande /><div><b>${p.nombre}</b><span>${p.puesto}</span></div></div>
+      <button class="perfil-cab perfil-cab-btn" onClick=${personalizar}><${Avatar} p=${p} grande /><div><b>${p.nombre}</b><span>${p.puesto}</span></div><span class="perfil-editar">${I('ajustes')}Personalizar</span></button>
       <div class="perfil-op">
         <button class="op" onClick=${() => setTema(tema === 'dark' ? 'light' : 'dark')}>${I(tema === 'dark' ? 'sol' : 'luna')}<span>${tema === 'dark' ? 'Claro' : 'Oscuro'}</span></button>
         <button class="op" onClick=${recorrido}>${I('brujula')}<span>Recorrido</span></button>
@@ -465,18 +503,22 @@ function Perfil({ enNube, db, yo, setYo, tema, setTema, cerrar, toast, recorrido
     </div>`;
 }
 
-function Avisos({ avisos, yo, db, abrir, cerrar, toast, abrirMinuta }) {
+// La minuta de un aviso de notas de Gemini (si el aviso lo creó el servidor, se busca por el correo).
+const minutaDeAviso = (n, db) => n.minuta || (n.clave?.startsWith('tr-') ? db.minutas.find((m) => m.correo === 'g-' + n.clave.slice(3))?.id : null) || null;
+
+function Avisos({ avisos, yo, db, abrir, cerrar, toast, abrirMinuta, conexiones }) {
   const ref = useRef();
   cerrarAlTocarFuera(ref, cerrar);
   useEffect(() => () => marcarAvisosLeidos(yo), []);
   return html`
     <div class="avisos-panel" ref=${ref} role="dialog" aria-label="Avisos">
-      ${'Notification' in window && Notification.permission === 'default' && html`<button class="aviso-permiso" onClick=${() => Notification.requestPermission().then((r) => toast(r === 'granted' ? 'Listo: te avisaré aunque estés en otra pestaña' : 'Notificaciones desactivadas'))}>${I('campana')}Avisarme aunque esté en otra pestaña</button>`}
+      ${'Notification' in window && Notification.permission === 'default' && html`<button class="aviso-permiso" onClick=${() => Notification.requestPermission().then((r) => { if (r === 'granted') activarPush(yo); toast(r === 'granted' ? 'Listo: te avisaré aunque tengas el Portal cerrado' : 'Notificaciones desactivadas'); })}>${I('campana')}Avisarme aunque tenga el Portal cerrado</button>`}
       ${avisos.length === 0 ? html`<div class="paleta-vacia">${I('check')}</div>` : avisos.slice(0, 12).map((n) => {
         const a = db.actividades.find((x) => x.id === n.actividad);
         return html`<button class=${'aviso-it' + (n.leido ? '' : ' nuevo') + (n.tipo === 'importante' ? ' importante' : '')} key=${n.id} onClick=${() => {
-          if (a && !a.archivada) { abrir(a.id); cerrar(); }
-          else if (n.minuta) { abrirMinuta(n.minuta); cerrar(); }
+          if (n.accion === 'conexiones') { conexiones(); cerrar(); }
+          else if (a && !a.archivada) { abrir(a.id); cerrar(); }
+          else if (minutaDeAviso(n, db)) { abrirMinuta(minutaDeAviso(n, db)); cerrar(); }
           else if (n.url) { window.open(n.url, '_blank', 'noopener'); cerrar(); }
         }}>
           <span class="cuerpo">${n.texto}<span class="cuando">${haceCuanto(n.cuando)}</span></span></button>`;
@@ -491,13 +533,18 @@ function Paleta({ db, yo, cerrar, ctx, setTema }) {
   const t = norm(q.trim());
   const acciones = [
     { t: 'Nueva tarea', ico: 'mas', f: () => ctx.crear('tarea') },
-    { t: 'Nuevo cliente', ico: 'carpeta', f: () => ctx.crear('cliente') },
+    { t: 'Nuevo cliente', ico: 'clientes', f: () => ctx.crear('cliente') },
     { t: 'Nuevo proyecto', ico: 'proyectos', f: () => ctx.crear('proyecto') },
     { t: 'Pipeline', ico: 'columnas', f: () => { location.hash = '#/pipeline'; } },
-    { t: 'Clientes', ico: 'carpeta', f: () => { location.hash = '#/clientes'; } },
+    { t: 'Clientes', ico: 'clientes', f: () => { location.hash = '#/clientes'; } },
+    { t: 'Proyectos (portafolio)', ico: 'foco', f: () => { location.hash = '#/proyectos'; } },
+    { t: 'Mapa de enfoque (prioridades del trimestre)', ico: 'foco', f: () => { location.hash = '#/tablero/enfoque'; } },
+    { t: 'Entregas a tiempo (tablero)', ico: 'grafica', f: () => { location.hash = '#/tablero/entregas'; } },
+    { t: 'Organigrama de Spark', ico: 'organigrama', f: () => { location.hash = '#/rh/spark'; } },
+    { t: 'Documentos de la compañía', ico: 'documento', f: () => { location.hash = '#/rh/documentos'; } },
     { t: 'Chat', ico: 'chat', f: () => ctx.abrirChat() },
     { t: 'Historial', ico: 'historial', f: () => { location.hash = '#/historial'; } },
-    { t: 'Equipo', ico: 'equipo', f: () => { location.hash = '#/equipo'; } },
+    { t: 'Equipo', ico: 'equipo', f: () => { location.hash = '#/rh/personas'; } },
     { t: 'Papelera', ico: 'papelera', f: () => { location.hash = '#/papelera'; } },
     { t: 'Claro / oscuro', ico: 'tema', f: setTema },
   ].filter((x) => !t || norm(x.t).includes(t));

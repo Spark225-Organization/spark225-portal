@@ -1,7 +1,7 @@
 // Conexión con Supabase: sesión, carga inicial, guardado con reintentos y cambios en vivo.
 // La app trabaja en memoria (rápida) y esta capa sube cada cambio en segundo plano.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
-import { SUPABASE_URL, SUPABASE_KEY, SUPABASE_ANON } from './nube-config.js?v=202611252130';
+import { SUPABASE_URL, SUPABASE_KEY, SUPABASE_ANON } from './nube-config.js?v=202611262300';
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce', storageKey: 'ssam-equipo-auth' },
@@ -95,6 +95,18 @@ export async function colaborador(accion, datos = {}) {
 }
 export const buscarNotion = () => colaborador('notion_buscar');
 export const confirmarNotion = (notion_user) => colaborador('notion_confirmar', { notion_user });
+// Perfil propio: foto, color, nombre corto y puesto (el permiso solo lo cambia un admin).
+export async function actualizarMiPerfil(id, cambios) {
+  const { error } = await sb.from('perfiles').update(cambios).eq('id', id);
+  if (error) throw error;
+}
+export async function fotoDeGoogle() {
+  const { data } = await sb.auth.getUser();
+  const m = data?.user?.user_metadata || {};
+  return m.avatar_url || m.picture || null;
+}
+// Fotos de Notion: la propia, o (admin) la de todo el equipo que tenga Notion ligado.
+export const fotosNotion = (todos = false) => colaborador('notion_fotos', { todos });
 export async function terminarBienvenida(id) {
   const { error } = await sb.from('perfiles').update({ bienvenida: new Date().toISOString() }).eq('id', id);
   if (error) throw error;
@@ -163,4 +175,22 @@ export async function sincronizarNotion() {
 export async function estadoNotion() {
   const { data } = await sb.from('sync_estado').select('ultimo,error').eq('clave', 'notion').maybeSingle();
   return data;
+}
+
+// ---------- Avisos al teléfono (push) ----------
+// Guarda la «dirección» de este dispositivo para que el servidor le mande avisos con la app cerrada.
+export async function guardarSuscripcion(persona, sub, dispositivo) {
+  const j = sub.toJSON();
+  const { error } = await sb.from('push_suscripciones').upsert({ endpoint: j.endpoint, persona, p256dh: j.keys.p256dh, auth: j.keys.auth, dispositivo }, { onConflict: 'endpoint' });
+  if (error) throw error;
+}
+// Manda un aviso de prueba a mis dispositivos (desde el servidor, como llegarán los de verdad).
+export async function avisoDePrueba() {
+  const { data } = await sb.auth.getSession();
+  const jwt = data.session?.access_token;
+  if (!jwt) return { ok: false };
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/avisos-push`, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + jwt, apikey: SUPABASE_ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ prueba: true }),
+  });
+  return r.json().catch(() => ({ ok: false }));
 }

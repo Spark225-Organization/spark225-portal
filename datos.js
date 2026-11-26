@@ -6,11 +6,12 @@ export const CAPACIDAD_SEMANA = 30; // Horas planeables por persona a la semana 
 export const JORNADA = { inicio: '08:00', fin: '20:00' };
 
 export const ESTATUS = [
-  { id: 'pendiente', nombre: 'Pendiente', tecla: '1' },
+  // Mismos estados que Notion, en español: Not started · In progress · Under review · On Hold · Done.
+  { id: 'pendiente', nombre: 'Por iniciar', tecla: '1' },
   { id: 'en_curso', nombre: 'En curso', tecla: '2' },
-  { id: 'esperando', nombre: 'Esperando cliente', tecla: '3' },
-  { id: 'bloqueado', nombre: 'Bloqueado', tecla: '4' },
-  { id: 'hecho', nombre: 'Hecho', tecla: '5' },
+  { id: 'esperando', nombre: 'En revisión', tecla: '3' },
+  { id: 'bloqueado', nombre: 'En pausa', tecla: '4' },
+  { id: 'hecho', nombre: 'Terminada', tecla: '5' },
 ];
 
 export const MOTIVOS_FECHA = ['Lo pidió el cliente', 'Dependencia externa', 'Carga del equipo', 'Error de captura', 'Otro'];
@@ -27,7 +28,7 @@ export const REPETICION = [
 export const WIDGETS = [
   { tipo: 'foco', nombre: 'Foco de hoy', tam: 'm', icono: 'foco' },
   { tipo: 'cliente', nombre: 'Cliente', tam: 's', icono: 'clientes', porCliente: true },
-  { tipo: 'esperando', nombre: 'Esperando cliente', tam: 's', icono: 'espera' },
+  { tipo: 'esperando', nombre: 'En revisión', tam: 's', icono: 'espera' },
   { tipo: 'carga', nombre: 'Carga del equipo', tam: 'm', icono: 'equipo' },
   { tipo: 'sigue', nombre: 'Lo que sigue', tam: 'm', icono: 'semana' },
   { tipo: 'archivos', nombre: 'Mis archivos', tam: 'm', icono: 'carpeta' },
@@ -51,6 +52,38 @@ export const VISTAS = [
   { id: 'semana', nombre: 'Semana', icono: 'columnas' },
   { id: 'mes', nombre: 'Mes', icono: 'semana' },
   { id: 'tarjetas', nombre: 'Tarjetas', icono: 'cuadricula' },
+  { id: 'lista', nombre: 'Lista', icono: 'lista' },
+];
+// Etapa del cliente: separa clientes activos de propuestas y prospectos (junta 25 nov).
+export const ETAPAS_CLIENTE = [
+  { id: 'activo', nombre: 'Activos', uno: 'Activo', ayuda: 'Ya trabajamos con él' },
+  { id: 'propuesta', nombre: 'En propuesta', uno: 'En propuesta', ayuda: 'Le estamos cotizando' },
+  { id: 'prospecto', nombre: 'Prospectos', uno: 'Prospecto', ayuda: 'Aún no hay propuesta' },
+  { id: 'interna', nombre: 'Cuentas internas', uno: 'Cuenta interna', ayuda: 'Spark, marca personal y proyectos propios' },
+];
+// Proyectos: mismas fases que Master Proyectos de Notion, en español.
+export const FASES_PROYECTO = [
+  { id: 'por_iniciar', nombre: 'Por iniciar' },
+  { id: 'en_curso', nombre: 'En curso' },
+  { id: 'en_pausa', nombre: 'En pausa' },
+  { id: 'terminado', nombre: 'Terminado' },
+];
+// Salud del proyecto: la regla vigente en Notion («Operaciones de Clientes»).
+export const SALUD_PROYECTO = {
+  en_riesgo: { nombre: 'En riesgo', orden: 0 },
+  atencion: { nombre: 'Atención', orden: 1 },
+  en_control: { nombre: 'En control', orden: 2 },
+  programa: { nombre: 'Programa', orden: 3 },
+  sin_evaluar: { nombre: 'Sin evaluar', orden: 4 },
+};
+export const ESTADO_HITO = { pendiente: 'Pendiente', en_curso: 'En curso', cumplido: 'Cumplido' };
+export const SALUD_HITO = { en_control: 'En control', atencion: 'Atención', en_riesgo: 'En riesgo', sin_evaluar: 'Sin evaluar' };
+export const ESTADO_RIESGO = { abierto: 'Abierto', en_atencion: 'En atención', resuelto: 'Resuelto' };
+// Prioridad: mismas tres opciones que «Priority» en Notion (HIGH, Medium, Low).
+export const PRIORIDADES = [
+  { id: 'alta', nombre: 'Alta', notion: 'HIGH', orden: 0 },
+  { id: 'media', nombre: 'Media', notion: 'Medium', orden: 1 },
+  { id: 'baja', nombre: 'Baja', notion: 'Low', orden: 2 },
 ];
 export const ACOMODOS = [
   { id: 'derecha', nombre: 'Widgets a la derecha' },
