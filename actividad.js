@@ -1,8 +1,8 @@
 // Panel de una actividad: lo esencial arriba, el resto en «Más».
 import { html, useState, useEffect, useRef, useMemo } from 'https://unpkg.com/htm@3.1.1/preact/standalone.module.js';
-import { ESTATUS, REPETICION, MOTIVOS_FECHA, ESFUERZO_HORAS, PRIORIDADES, hoyISO, sumarDias } from './datos.js?v=202611270840';
-import { nuevaVacia, crear, actualizar, validar, archivar, restaurar, vigentes, dependenciaAbierta } from './store.js?v=202611270840';
-import { I, Anillo, Avatar, haceCuanto, duracion, fechaCorta, Migas } from './ui.js?v=202611270840';
+import { ESTATUS, REPETICION, MOTIVOS_FECHA, ESFUERZO_HORAS, PRIORIDADES, hoyISO, sumarDias } from './datos.js?v=202612022350';
+import { nuevaVacia, crear, actualizar, validar, archivar, restaurar, vigentes, dependenciaAbierta, personasUnicas, reprogramar, vecesReprogramada, managerDe, opcionesPlan } from './store.js?v=202612022350';
+import { I, Anillo, Avatar, haceCuanto, duracion, fechaCorta, Migas } from './ui.js?v=202612022350';
 
 const copia = (x) => JSON.parse(JSON.stringify(x));
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -45,6 +45,10 @@ export function CajonActividad({ cajon, yo, db, toast, cerrar, pedirMotivo }) {
   function guardar() {
     const e = validar(b);
     if (depAbierta && (b.estatus === 'en_curso' || b.estatus === 'hecho') && b.estatus !== original.estatus) e.estatus = `Espera a «${depAbierta.titulo}»`;
+    // Spec: On Hold siempre con motivo. Tarea nueva siempre con proyecto, salvo si es Personal.
+    if (b.estatus === 'bloqueado' && original.estatus !== 'bloqueado' && !(b.motivo || '').trim()) e.estatus = 'Escribe por qué queda en espera.';
+    const personal = db.clientes.find((c) => c.id === b.cliente)?.privado || b.cliente === 'personal';
+    if (esNueva && !personal && (!b.proyecto || String(b.proyecto).startsWith('g-'))) { e.proyecto = 'Elige el proyecto (o márcala como Personal).'; }
     setErrores(e);
     if (Object.values(e).some(Boolean)) { if (e.proyecto || e.esfuerzo || e.repeticion) setMas(true); return; }
     if (esNueva) {
@@ -55,6 +59,13 @@ export function CajonActividad({ cajon, yo, db, toast, cerrar, pedirMotivo }) {
     const cambios = {};
     Object.keys(b).forEach((k) => { if (JSON.stringify(b[k]) !== JSON.stringify(original[k])) cambios[k] = b[k]; });
     if (!Object.keys(cambios).length) return cerrar();
+    // Cambiar la fecha es reprogramar: desde la 2.ª vez espera la aprobación del manager (la fecha no cambia mientras).
+    if (cambios.fecha && !original.sinFecha) return pedirMotivo((m) => {
+      const { fecha, ...resto } = cambios;
+      if (Object.keys(resto).length) actualizar(b.id, resto, yo);
+      const r = reprogramar(b.id, fecha, m, yo);
+      toast(r.pendiente ? 'Enviado a aprobación de tu manager' : 'Guardado'); cerrar();
+    });
     if (cambios.fecha) return pedirMotivo((m) => { actualizar(b.id, cambios, yo, m); toast('Guardado'); cerrar(); });
     actualizar(b.id, cambios, yo); toast('Guardado'); cerrar();
   }
@@ -88,6 +99,8 @@ export function CajonActividad({ cajon, yo, db, toast, cerrar, pedirMotivo }) {
             class=${'est' + (b.estatus === s.id ? ' on' : '')} onClick=${() => set('estatus', s.id)}><${Anillo} estatus=${s.id} /><span>${s.nombre}</span></button>`)}
         </div>
         ${(errores.estatus || depAbierta) && html`<div class="aviso-dep">${I('cadena')}<span>${errores.estatus || depAbierta.titulo}</span></div>`}
+        ${b.estatus === 'bloqueado' && html`<label class="campo motivo-espera"><span>¿Por qué queda en espera?</span><input class="control" value=${b.motivo || ''} placeholder="Ej. esperando CRC, esperando datos" onInput=${(e) => set('motivo', e.target.value)} /></label>`}
+        ${!esNueva && original.fecha && vecesReprogramada(original) >= 1 && managerDe(original.responsable) && html`<p class="aviso-repro">${I('alerta')}Ya se reprogramó ${vecesReprogramada(original)} ${vecesReprogramada(original) === 1 ? 'vez' : 'veces'}: si cambias la fecha, queda pendiente hasta que la apruebe el manager.</p>`}
 
         <div class="fila-ico" title="Cliente">
           ${I('clientes')}
@@ -120,17 +133,44 @@ export function CajonActividad({ cajon, yo, db, toast, cerrar, pedirMotivo }) {
             : html`<button class="chip-op" onClick=${() => set('bloque', { inicio: '10:00', min: 60 })}>${I('mas')}Hora</button>`}
         </div>
 
-        <div class="fila-ico" title="Quién">
-          ${I('persona')}
-          <div class="chips-scroll">${db.personas.map((p) => html`<button key=${p.id} class="per-op" aria-pressed=${b.responsable === p.id}
-            onClick=${() => { set('responsable', p.id); set('colaboradores', b.colaboradores.filter((x) => x !== p.id)); }}><${Avatar} p=${p} />${p.corto}</button>`)}</div>
-        </div>
+        ${(() => { // Plan del proyecto: fase y frente (se guardan también en Notion).
+          const op = opcionesPlan();
+          const conPlan = b.fasePlan || b.frente || vigentes().some((a) => a.proyecto === b.proyecto && (a.fasePlan || a.frente));
+          if (!conPlan || !b.proyecto || String(b.proyecto).startsWith('g-')) return null;
+          return html`<div class="fila-ico" title="Plan del proyecto">
+            ${I('columnas')}
+            <div class="duo plan-duo">
+              <label class="campo-mini"><span>Fase</span><select class="control" value=${b.fasePlan || ''} onChange=${(e) => set('fasePlan', e.target.value || null)}><option value="">Sin fase</option>${op.fases.map((f) => html`<option key=${f} value=${f}>${f}</option>`)}</select></label>
+              <label class="campo-mini"><span>Frente</span><select class="control" value=${b.frente || ''} onChange=${(e) => set('frente', e.target.value || null)}><option value="">Sin frente</option>${op.frentes.map((f) => html`<option key=${f} value=${f}>${f}</option>`)}</select></label>
+            </div></div>`; })()}
 
-        <div class="fila-ico" title="Colaboran">
-          ${I('equipo')}
-          <div class="chips-scroll">${db.personas.filter((p) => p.id !== b.responsable).map((p) => html`<button key=${p.id} class="per-op" aria-pressed=${b.colaboradores.includes(p.id)}
-            onClick=${() => set('colaboradores', b.colaboradores.includes(p.id) ? b.colaboradores.filter((x) => x !== p.id) : [...b.colaboradores, p.id])}><${Avatar} p=${p} />${p.corto}</button>`)}</div>
-        </div>
+        ${(() => { // A cargo (2 dic): una sola fila. Toca a una persona para agregarla o quitarla; la primera es la principal (Responsable en Notion).
+          const gente = personasUnicas(yo);
+          // Las cuentas espejo no salen en la lista: se conservan tal cual y nunca quedan como principal.
+          const todos = [b.responsable, ...b.colaboradores].filter(Boolean);
+          const asignados = todos.filter((id) => gente.some((p) => p.id === id));
+          const ocultos = todos.filter((id) => !asignados.includes(id));
+          const poner = (lista) => { set('responsable', lista[0] || null); set('colaboradores', [...lista.slice(1), ...ocultos]); };
+          const alternar = (id) => {
+            if (!asignados.includes(id)) return poner([...asignados, id]);
+            if (asignados.length === 1) return setErrores((e) => ({ ...e, responsable: 'La tarea necesita al menos una persona a cargo.' }));
+            poner(asignados.filter((x) => x !== id));
+          };
+          const principal = (id, e) => { e.stopPropagation(); poner([id, ...asignados.filter((x) => x !== id)]); };
+          const orden = [...gente.filter((p) => asignados.includes(p.id)).sort((a, b) => asignados.indexOf(a.id) - asignados.indexOf(b.id)), ...gente.filter((p) => !asignados.includes(p.id))];
+          return html`<div class="fila-ico arriba" title="A cargo">
+            ${I('equipo')}
+            <div class="ac-caja">
+              <p class="ac-ayuda">A cargo <small>· toca para agregar o quitar · ★ = principal</small></p>
+              <div class="ac-chips">${orden.map((p) => { const dentro = asignados.includes(p.id), esP = asignados[0] === p.id;
+                return html`<button key=${p.id} class=${'per-op ac-op' + (esP ? ' ac-prin' : '')} aria-pressed=${dentro} onClick=${() => alternar(p.id)}
+                  title=${dentro ? (esP ? `${p.corto} es la persona principal. Toca para quitarla.` : `Toca para quitar a ${p.corto}`) : `Toca para agregar a ${p.corto}`}>
+                  <${Avatar} p=${p} />${p.corto}
+                  ${dentro && (esP ? html`<span class="ac-estrella" aria-label="principal">★</span>`
+                    : html`<span class="ac-estrella apagada" role="button" tabindex="0" title=${`Poner a ${p.corto} como principal`} onClick=${(e) => principal(p.id, e)} onKeyDown=${(e) => e.key === 'Enter' && principal(p.id, e)}>☆</span>`)}
+                  ${dentro && html`<span class="ac-x" aria-hidden="true">×</span>`}</button>`; })}</div>
+              ${errores.responsable && html`<p class="ac-error">${errores.responsable}</p>`}
+            </div></div>`; })()}
 
         <div class="fila-ico arriba" title="Pasos">
           ${I('lista')}

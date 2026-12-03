@@ -2,6 +2,7 @@
 // y un recorrido guiado. Escrito como lo explicaría alguien del equipo. Para agregar un tema, copia uno y cambia sus campos:
 // claves = palabras con las que la gente lo pregunta; frases = preguntas de ejemplo; r = la respuesta; pasos = cómo se hace;
 // ojo = la advertencia; ir = a dónde te lleva; demo = animación (ESCENAS); recorrido = guía en pantalla (RECORRIDOS); ver = temas relacionados.
+import { reglas, txtSaludProyecto } from './store.js?v=202612022350';
 
 export const CATEGORIAS = ['Empezar', 'Tareas', 'Inicio y vistas', 'Pipeline y minutas', 'Clients y proyectos', 'Bases Master y Notion', 'Tablero y Focus Map', 'Reportes', 'Chat, avisos y búsqueda', 'Perfil y app', 'RH', 'Reglas'];
 
@@ -182,7 +183,7 @@ export const TEMAS = [
     ir: { ruta: '#/clientes', texto: 'Abrir Clients' }, recorrido: 'clientes', ver: ['semaforo-cliente', 'calificar-satisfaccion', 'crear-proyecto'] },
   { id: 'semaforo-cliente', cat: 'Clients y proyectos', titulo: 'Semáforo de un cliente', claves: 'semaforo cliente verde amarillo rojo riesgo atencion',
     frases: ['¿Por qué un cliente sale en rojo?', '¿Cómo se calcula el semáforo del cliente?'],
-    r: 'Mide la entrega a tiempo de sus tareas en los últimos 30 días, ponderada por prioridad: 95 % o más va bien, de 85 a 94 % atención y menos de 85 % en riesgo.', ver: ['regla-entrega', 'ficha-cliente'] },
+    get r() { const g = reglas(); return `Mide la entrega a tiempo de sus tareas en los últimos ${g.ventanaDias} días, ponderada por prioridad: ${g.metaATiempo} % o más va bien, de ${g.umbralAtencion} a ${g.metaATiempo - 1} % atención y menos de ${g.umbralAtencion} % en riesgo.`; }, ver: ['regla-entrega', 'ficha-cliente'] },
   { id: 'calificar-satisfaccion', cat: 'Clients y proyectos', titulo: 'Calificar la satisfacción de un cliente', claves: 'satisfaccion calificar carita contento cliente',
     frases: ['¿Cómo califico a un cliente?'],
     r: 'En la ficha del cliente, panel «Satisfacción», toca una carita. Se guarda una calificación por día y sale en los reportes de Cuentas.', ver: ['ficha-cliente'] },
@@ -190,9 +191,9 @@ export const TEMAS = [
     frases: ['¿Cómo creo un proyecto?'],
     pasos: ['Toca + › «Proyecto» (o «Proyecto» en la ficha del cliente).', 'Responde nombre, cliente, quién está a cargo y cuándo se entrega.', 'Toca «Crear proyecto».'],
     r: 'Los proyectos de Notion llegan solos; este es para uno que aún no está allá.', ver: ['detalle-proyecto', 'editar-en-notion'] },
-  { id: 'detalle-proyecto', cat: 'Clients y proyectos', titulo: 'Página de un proyecto', claves: 'proyecto pagina detalle actividades hitos riesgos unidades',
+  { id: 'detalle-proyecto', cat: 'Clients y proyectos', titulo: 'Página de un proyecto', claves: 'proyecto pagina detalle actividades riesgos unidades',
     frases: ['¿Dónde veo las tareas de un proyecto?'],
-    r: 'Toca el proyecto en Master Proyectos o en la ficha del cliente. Arriba ves su salud, decisión requerida, bloqueo, próximo hito, objetivo, actualización ejecutiva y KPI. Abajo, las pestañas «Actividades», «Hitos», «Riesgos y decisiones», «Minutas» y «Unidades».',
+    r: 'Toca el proyecto en Master Proyectos o en la ficha del cliente. Arriba ves su salud, decisión requerida, bloqueo, próximo hito, objetivo, actualización ejecutiva y KPI. Abajo, las pestañas «Actividades», «Riesgos y decisiones», «Minutas» y «Unidades».',
     ir: { ruta: '#/proyectos', texto: 'Abrir Master Proyectos' }, ver: ['salud-proyecto', 'editar-en-notion'] },
   { id: 'salud-proyecto', cat: 'Clients y proyectos', titulo: 'Salud de un proyecto', claves: 'salud proyecto rojo amarillo riesgo atencion control',
     frases: ['¿Por qué mi proyecto está en riesgo?', '¿Cómo se calcula la salud del proyecto?'],
@@ -202,7 +203,7 @@ export const TEMAS = [
   // ---------- Bases Master y Notion ----------
   { id: 'bases-master', cat: 'Bases Master y Notion', titulo: 'Spark225 Home y las bases Master', claves: 'spark225 home master bases notion inicio menu',
     frases: ['¿Dónde están las bases de Notion?', '¿Qué es Spark225 Home?'],
-    r: 'Son las mismas bases del Spark225 Home de Notion: Clients, Master Proyectos, Master Task Database, Master Minutas, Master Milestones y Master Riesgos y Decisiones. Son lo principal de tu Inicio: cada tarjeta te dice qué necesita atención y lo abres con un toque.',
+    r: 'Son las mismas bases del Spark225 Home de Notion: Clients, Master Proyectos, Master Task Database, Master Minutas y Master Riesgos y Decisiones. Son lo principal de tu Inicio: cada tarjeta te dice qué necesita atención y lo abres con un toque.',
     ir: { ruta: '#/', texto: 'Ir a Spark225 Home' }, ver: ['vistas-notion', 'notion-sync'] },
   { id: 'vistas-notion', cat: 'Bases Master y Notion', titulo: 'Vistas de las bases (Board, Tabla, Calendario)', claves: 'vista board tabla calendario chart today todos los proyectos cambiar',
     frases: ['¿Cómo veo los proyectos como board?', '¿Dónde está la vista calendario?', '¿Cómo cambio la vista?'],
@@ -212,21 +213,17 @@ export const TEMAS = [
     frases: ['¿Dónde veo las tareas de todo el equipo?'],
     r: 'Tiene las vistas «Operación actual», «Board», «Responsable», «Today´s Task», «Chart», «Calendario», «Mi trabajo», «Sin proyecto» e «Historial completado». En «Board» arrastras para cambiar estatus.',
     ir: { ruta: '#/tareas', texto: 'Abrir Master Task Database' }, ver: ['vistas-notion'] },
-  { id: 'master-hitos', cat: 'Bases Master y Notion', titulo: 'Master Milestones (hitos)', claves: 'hito milestone entregable contractual interna fecha',
-    frases: ['¿Dónde veo los hitos?', '¿Qué es fecha interna y contractual?'],
-    r: 'Los hitos de cada proyecto con su fecha interna (la nuestra) y la contractual (la del cliente). En rojo los que pasaron su fecha interna. Vistas: «Default view», «Hitos por salud», «Compromisos abiertos».',
-    ir: { ruta: '#/hitos', texto: 'Abrir Master Milestones' }, ver: ['editar-en-notion'] },
   { id: 'master-riesgos', cat: 'Bases Master y Notion', titulo: 'Master Riesgos y Decisiones', claves: 'riesgo decision escalar carlos bloqueo',
     frases: ['¿Dónde veo lo que hay que escalar a Carlos?'],
     r: 'Riesgos, bloqueos, decisiones y cambios de alcance. La vista «Decisiones de Carlos» muestra lo que está marcado para escalar y sigue abierto. Pregúntame «¿qué decisiones tiene Carlos pendientes?».',
     ir: { ruta: '#/riesgos', texto: 'Abrir Master Riesgos y Decisiones' }, ver: ['editar-en-notion'] },
   { id: 'editar-en-notion', cat: 'Bases Master y Notion', titulo: 'Qué se edita en Notion y qué aquí', claves: 'editar notion no puedo cambiar proyecto hito riesgo actualizacion owner solo lectura',
     frases: ['¿Por qué no puedo editar el proyecto?', '¿Dónde cambio el project owner?'],
-    r: 'Los datos del proyecto, los hitos, los riesgos, la «Actualización ejecutiva», el «Project Owner» y la «Fecha Compromiso de Entrega» se editan en Notion (botón «Editar en Notion» del proyecto) y llegan al Portal cada 15 minutos. Las tareas sí se editan aquí y regresan a Notion en segundos.',
+    r: 'Los datos del proyecto, los riesgos, la «Actualización ejecutiva», el «Project Owner» y la «Fecha Compromiso de Entrega» se editan en Notion (botón «Editar en Notion» del proyecto) y llegan al Portal cada 15 minutos. Las tareas sí se editan aquí y regresan a Notion en segundos.',
     ver: ['notion-sync', 'detalle-proyecto'] },
   { id: 'notion-sync', cat: 'Bases Master y Notion', titulo: 'Sincronización con Notion', claves: 'notion sincroniza cada cuanto tarda actualiza no aparece',
     frases: ['¿Cada cuánto se actualiza con Notion?', 'No me aparece una tarea de Notion'],
-    r: 'Lo que cambias en las tareas regresa a Notion en segundos. Lo nuevo de Notion llega al entrar y cada 5 minutos (proyectos, hitos y riesgos cada 15). Los estatus se ven en español: Not started = Por iniciar, In progress = En curso, Under review = En revisión, On Hold = En pausa, Done = Terminada.',
+    r: 'Lo que cambias en las tareas regresa a Notion en segundos. Lo nuevo de Notion llega al entrar y cada 5 minutos (proyectos y riesgos cada 15). Los estatus se ven en español: Not started = Por iniciar, In progress = En curso, Under review = En revisión, On Hold = En pausa, Done = Terminada.',
     ojo: 'Las tareas del cliente «Personal» y «Mis pendientes» no se suben a Notion.', ver: ['editar-en-notion', 'conexiones'] },
 
   // ---------- Tablero y Focus Map ----------
@@ -330,7 +327,7 @@ export const TEMAS = [
   { id: 'regla-entrega', cat: 'Reglas', titulo: 'Cómo se mide la entrega a tiempo', claves: 'regla entrega tiempo calcula porcentaje ponderado meta 95 85',
     frases: ['¿Cómo se calcula la entrega a tiempo?', '¿Qué cuenta como tarde?'],
     r: 'Cuentan las tareas que vencieron en los últimos 30 días (sin hoy), ponderadas por prioridad (Alta 3, Media 2, Baja 1). A tiempo = se entregó en su fecha o antes; manda la «Entrega real».',
-    pasos: ['95 % o más: va bien.', '85 a 94 %: atención.', 'Menos de 85 %: en riesgo.'],
+    get pasos() { const g = reglas(); return [`${g.metaATiempo} % o más: va bien.`, `${g.umbralAtencion} a ${g.metaATiempo - 1} %: atención.`, `Menos de ${g.umbralAtencion} %: en riesgo.`]; },
     ojo: 'Si la fecha se movió porque lo pidió el cliente o por algo externo, cuenta la nueva; si fue interno, la original. Sin fecha compromiso no se mide.', ir: { ruta: '#/tablero/entregas', texto: 'Ver Entregas a tiempo' }, ver: ['mover-tarea', 'entrega-real', 'semaforo-cliente'] },
 ];
 
@@ -343,7 +340,6 @@ export const PAGINAS = [
   { nombre: 'Reportes', ruta: '#/reportes', claves: ['reporte', 'informe'] },
   { nombre: 'Master Task Database', ruta: '#/tareas', claves: ['master task', 'task database', 'tareas del equipo', 'todas las tareas'] },
   { nombre: 'Master Proyectos', ruta: '#/proyectos', claves: ['proyecto', 'portafolio'] },
-  { nombre: 'Master Milestones', ruta: '#/hitos', claves: ['hito', 'milestone', 'entregable'] },
   { nombre: 'Master Riesgos y Decisiones', ruta: '#/riesgos', claves: ['riesgo', 'decision'] },
   { nombre: 'Master Minutas', ruta: '#/minutas', claves: ['minuta', 'junta'] },
   { nombre: 'Clients', ruta: '#/clientes', claves: ['client', 'cliente', 'archivero'] },
@@ -369,7 +365,6 @@ export const SUGERENCIAS = {
   '/clientes': ['crear-cliente', 'ficha-cliente', 'semaforo-cliente'],
   '/cliente/': ['calificar-satisfaccion', 'semaforo-cliente', 'crear-proyecto', 'minuta-tareas'],
   '/tareas': ['master-tareas', 'vistas-notion', 'mover-tarea', 'estatus'],
-  '/hitos': ['master-hitos', 'editar-en-notion'],
   '/riesgos': ['master-riesgos', 'editar-en-notion'],
   '/minutas': ['minuta-tareas', 'minutas-gemini'],
   '/pipeline': ['pipeline', 'mover-tarea', 'minuta-tareas'],
@@ -593,7 +588,7 @@ export const RECORRIDOS = {
   ] },
   proyectos: { titulo: 'Master Proyectos', pasos: [
     { ruta: '#/proyectos', sel: '.vistas-notion', t: 'Vistas', d: 'Portafolio (por cliente y con salud) y las vistas de Notion: Tabla, Board y Todos los proyectos.', demo: 'vistas-notion' },
-    { ruta: '#/proyectos', sel: '.cli-regla', t: 'Salud', d: 'Rojo: 6+ vencidas o más de 35 días sin actualización ejecutiva. Amarillo: 3–5 vencidas, más de 21 días, sin responsable, decisión requerida o sin tareas vivas.' },
+    { ruta: '#/proyectos', sel: '.cli-regla', t: 'Salud', get d() { return txtSaludProyecto(); } },
     { ruta: '#/proyectos', sel: '.ls-marco, .pipe-cols', t: 'Los proyectos', d: 'Toca uno para ver sus tareas, hitos, riesgos y minutas.' },
   ] },
   focus: { titulo: 'El Focus Map', pasos: [

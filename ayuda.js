@@ -2,11 +2,12 @@
 // Entiende la pregunta aunque venga con errores de dedazo, responde como alguien de Spark225,
 // te lleva a la página, te enseña con una animación cómo se hace y te da un recorrido guiado en la pantalla real.
 // También contesta con datos del Portal («¿qué tengo vencido?», «¿cómo va» y el nombre de un cliente) usando solo lo que tú ya puedes ver.
+import { reglas } from './store.js?v=202612022350';
 import { html, useState, useEffect, useLayoutEffect, useRef } from 'https://unpkg.com/htm@3.1.1/preact/standalone.module.js';
-import { hoyISO, sumarDias } from './datos.js?v=202611270840';
-import { vigentes, visiblePara, estatusVisible, saludProyecto, cumplimiento, areasVigentes } from './store.js?v=202611270840';
-import { I, fechaRelativa } from './ui.js?v=202611270840';
-import { TEMAS, CATEGORIAS, ESCENAS, RECORRIDOS, SUGERENCIAS, PAGINAS, SINONIMOS } from './ayuda-datos.js?v=202611270840';
+import { hoyISO, sumarDias } from './datos.js?v=202612022350';
+import { vigentes, visiblePara, estatusVisible, saludProyecto, cumplimiento, areasVigentes } from './store.js?v=202612022350';
+import { I, fechaRelativa } from './ui.js?v=202612022350';
+import { TEMAS, CATEGORIAS, ESCENAS, RECORRIDOS, SUGERENCIAS, PAGINAS, SINONIMOS } from './ayuda-datos.js?v=202612022350';
 
 // ---------- Texto: normalizar, quitar palabras vacías y comparar con tolerancia a errores ----------
 const VACIAS = new Set(('a al ante algo alguna alguien como con cual cuales cuando de del donde el ella en era es esa ese eso esta este esto estoy fue hay la las le les lo los me mi mis muy necesito no nos o oye para pero por porque puedo puede pueden que quiero quisiera se ser si sin sobre su sus te tengo tu tus un una uno unos unas y ya yo hola buenas buenos dias tardes favor ayuda ayudame dime explica explicame saber hacer hago hace hacemos podria poder seria tiene tienen hacerlo esto eso aqui alla bien mas menos cosa cosas tal vez igual entonces pues osea ok gracias')
@@ -104,10 +105,6 @@ function respuestaDatos(ctx, pregunta) {
     const d = (db.riesgos || []).filter((r) => r.escalar && r.estado !== 'resuelto');
     return { texto: d.length ? `${d.length} ${d.length === 1 ? 'tema espera' : 'temas esperan'} decisión de Carlos:` : 'No hay decisiones pendientes para Carlos.', items: d.slice(0, 6).map((r) => ({ t: r.titulo, s: r.fechaLimite ? `límite ${fmtDia(r.fechaLimite)}` : '', ir: '#/riesgos' })), botones: [{ t: 'Abrir Master Riesgos y Decisiones', ir: '#/riesgos' }] };
   }
-  if (es(/\b(hitos?|entregables?)\b/) && es(/(proxim|siguient|semana|vienen|cerca|pendiente)/)) {
-    const hs = (db.hitos || []).filter((h) => h.estado !== 'cumplido' && h.fechaInterna && h.fechaInterna <= sumarDias(hoy, 14)).sort((a, b) => a.fechaInterna.localeCompare(b.fechaInterna));
-    return { texto: hs.length ? `En las próximas dos semanas vencen ${hs.length} ${hs.length === 1 ? 'hito' : 'hitos'} (fecha interna):` : 'No hay hitos con fecha interna en las próximas dos semanas.', items: hs.slice(0, 6).map((h) => ({ t: h.nombre, s: `${db.proyectos.find((p) => p.id === h.proyecto)?.nombre || ''} · ${fmtDia(h.fechaInterna)}`, ir: h.proyecto ? '#/proyecto/' + h.proyecto : '#/hitos' })), botones: [{ t: 'Abrir Master Milestones', ir: '#/hitos' }] };
-  }
   const preguntaEstado = es(/(como va|como van|como esta|como estan|como vamos|estatus|status|salud|avance|que tal va)/);
   if (preguntaEstado && proy) {
     const s = saludProyecto(proy, hoy);
@@ -122,7 +119,7 @@ function respuestaDatos(ctx, pregunta) {
   }
   if (preguntaEstado && es(/(spark|empresa|agencia|equipo|vamos)/)) {
     const cu = cumplimiento(() => true, hoy);
-    return { texto: `Spark225 lleva ${cu.pct ?? '—'} % de entregas a tiempo en los últimos 30 días (ponderado por prioridad; la meta es 95 %). ${cu.tarde.length} ${cu.tarde.length === 1 ? 'entrega llegó' : 'entregas llegaron'} tarde o siguen pendientes.`, botones: [{ t: 'Ver «Cómo va Spark225»', ir: '#/tablero/entregas' }] };
+    return { texto: `Spark225 lleva ${cu.pct ?? '—'} % de entregas a tiempo en los últimos ${reglas().ventanaDias} días (ponderado por prioridad; la meta es ${reglas().metaATiempo} %). ${cu.tarde.length} ${cu.tarde.length === 1 ? 'entrega llegó' : 'entregas llegaron'} tarde o siguen pendientes.`, botones: [{ t: 'Ver «Cómo va Spark225»', ir: '#/tablero/entregas' }] };
   }
   if (per && es(/(cuantas|que tareas|que tiene|pendientes de|carga|trabajo de|que le toca)/)) {
     const l = vigentes().filter((a) => a.responsable === per.id && a.estatus !== 'hecho' && visiblePara(a, yo)).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));

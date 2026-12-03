@@ -1,7 +1,7 @@
 // Conexión con Supabase: sesión, carga inicial, guardado con reintentos y cambios en vivo.
 // La app trabaja en memoria (rápida) y esta capa sube cada cambio en segundo plano.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
-import { SUPABASE_URL, SUPABASE_KEY, SUPABASE_ANON } from './nube-config.js?v=202611270840';
+import { SUPABASE_URL, SUPABASE_KEY, SUPABASE_ANON } from './nube-config.js?v=202612022350';
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce', storageKey: 'ssam-equipo-auth' },
@@ -93,6 +93,12 @@ export async function colaborador(accion, datos = {}) {
   });
   return r.json().catch(() => ({ ok: false, error: 'Respuesta inválida' }));
 }
+// Papelera de proyectos y clientes (2 dic): los que se mandaron a la papelera desde el Portal.
+export async function papeleraCuentas() {
+  const { data, error } = await sb.from('docs').select('coleccion,id,datos').eq('borrado', true).in('coleccion', ['proyectos', 'clientes']);
+  if (error) throw error;
+  return (data || []).filter((d) => d.datos?.papelera);
+}
 export const buscarNotion = () => colaborador('notion_buscar');
 export const confirmarNotion = (notion_user) => colaborador('notion_confirmar', { notion_user });
 // Perfil propio: foto, color, nombre corto y puesto (el permiso solo lo cambia un admin).
@@ -152,6 +158,15 @@ export async function aprobarPersona(id, permiso = 'colaborador') {
   const { error } = await sb.from('perfiles').update({ permiso }).eq('id', id);
   if (error) throw error;
 }
+// Panel de administrador (Fase A1). La base decide quién puede: permisos (admin), poderes y suspender (poder de administrador).
+export async function cambiarPerfilAdmin(id, cambios) {
+  const { error } = await sb.from('perfiles').update(cambios).eq('id', id);
+  if (error) throw error;
+}
+export async function rechazarPersona(id) {
+  const { error } = await sb.from('perfiles').delete().eq('id', id).eq('permiso', 'pendiente');
+  if (error) throw error;
+}
 export async function invitarPersona(p) {
   const { error } = await sb.from('perfiles').insert(p);
   if (error) throw error;
@@ -171,6 +186,24 @@ export async function sincronizarNotion() {
     const r = await fetch(`${SUPABASE_URL}/functions/v1/notion-sync`, { method: 'POST', headers: { Authorization: 'Bearer ' + SUPABASE_ANON, apikey: SUPABASE_ANON, 'Content-Type': 'application/json' }, body: '{}' });
     return await r.json();
   } catch (e) { return { ok: false, error: String(e) }; }
+}
+// Igual, para clientes, proyectos, minutas y Team (notion-proyectos; también corre sola).
+export async function sincronizarProyectos() {
+  try {
+    const r = await fetch(`${SUPABASE_URL}/functions/v1/notion-proyectos`, { method: 'POST', headers: { Authorization: 'Bearer ' + SUPABASE_ANON, apikey: SUPABASE_ANON, 'Content-Type': 'application/json' }, body: '{}' });
+    return await r.json();
+  } catch (e) { return { ok: false, error: String(e) }; }
+}
+// Salud del Portal (Fase A3): solo responde a quien tiene poderes.
+export async function saludPortal() {
+  const { data, error } = await sb.rpc('salud_portal');
+  if (error) throw error;
+  return data;
+}
+export async function reintentarCola() {
+  const { data, error } = await sb.rpc('reintentar_cola');
+  if (error) throw error;
+  return data;
 }
 export async function estadoNotion() {
   const { data } = await sb.from('sync_estado').select('ultimo,error').eq('clave', 'notion').maybeSingle();
@@ -193,4 +226,20 @@ export async function avisoDePrueba() {
     method: 'POST', headers: { Authorization: 'Bearer ' + jwt, apikey: SUPABASE_ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ prueba: true }),
   });
   return r.json().catch(() => ({ ok: false }));
+}
+
+// ---------- Bitácora de poderes (Panel de administrador / Modo programador) ----------
+// La base solo acepta registros de quien tiene poderes y solo se los deja leer a ellos. Nadie la edita ni la borra.
+export async function registrarAuditoria(quien, { accion, objeto = null, antes = null, despues = null, motivo = null }) {
+  const { error } = await sb.from('auditoria').insert({ quien, accion, objeto, antes, despues, motivo });
+  if (error) throw error;
+}
+export async function leerAuditoria({ limite = 100, quien = null, accion = null, desde = null } = {}) {
+  let q = sb.from('auditoria').select('*').order('cuando', { ascending: false }).limit(limite);
+  if (quien) q = q.eq('quien', quien);
+  if (desde) q = q.gte('cuando', desde);
+  if (accion) q = q.ilike('accion', accion + '%');
+  const { data, error } = await q;
+  if (error) throw error;
+  return data || [];
 }

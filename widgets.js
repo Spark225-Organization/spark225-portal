@@ -1,12 +1,12 @@
 // Inicio personalizable: cada persona agrega, quita y reordena sus widgets.
 import { html, useState, useEffect, useRef } from 'https://unpkg.com/htm@3.1.1/preact/standalone.module.js';
-import { WIDGETS, CAPACIDAD_SEMANA, sumarDias } from './datos.js?v=202611270840';
-import { vigentes, participa, estatusVisible, horasEstimadas, layoutDe, guardarLayout, personalDe, guardarPersonal, visiblePara, historialGlobal, marcarCorreo, correoAActividad, sinLeerChat, prefsDe, guardarPrefs, simularTranscripcion, ponerCorreos, minutaDeCorreo, crear, nuevaVacia, enFiltroInicio, avisoImportante } from './store.js?v=202611270840';
-import { I, Avatar, fechaRelativa, diasEntre, minutos, hhmm, duracion, haceCuanto } from './ui.js?v=202611270840';
-import { hoyISO } from './datos.js?v=202611270840';
-import { iniciarArrastre, useArrastre } from './arrastre.js?v=202611270840';
-import { correosRecientes, leerTranscripcion, agendaDeHoy, juntasPorAceptar } from './google.js?v=202611270840';
-import { googleConectado as tokenGoogle, entrarConGoogle } from './nube.js?v=202611270840';
+import { WIDGETS, CAPACIDAD_SEMANA, sumarDias } from './datos.js?v=202612022350';
+import { vigentes, participa, estatusVisible, horasEstimadas, layoutDe, guardarLayout, personalDe, guardarPersonal, visiblePara, historialGlobal, marcarCorreo, correoAActividad, sinLeerChat, prefsDe, guardarPrefs, simularTranscripcion, ponerCorreos, minutaDeCorreo, crear, nuevaVacia, enFiltroInicio, avisoImportante, completarAsistentes, mismaPersona } from './store.js?v=202612022350';
+import { I, Avatar, fechaRelativa, diasEntre, minutos, hhmm, duracion, haceCuanto } from './ui.js?v=202612022350';
+import { hoyISO } from './datos.js?v=202612022350';
+import { iniciarArrastre, useArrastre } from './arrastre.js?v=202612022350';
+import { correosRecientes, leerTranscripcion, agendaDeHoy, juntasPorAceptar, asistentesDeJunta } from './google.js?v=202612022350';
+import { googleConectado as tokenGoogle, entrarConGoogle } from './nube.js?v=202612022350';
 
 const uid = () => Math.random().toString(36).slice(2, 8);
 
@@ -160,7 +160,7 @@ function WCarga({ ctx, hoy }) {
 function WSigue({ ctx, suyas, hoy }) {
   const l = suyas.filter((a) => a.fecha > hoy && a.estatus !== 'hecho').sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(0, 4);
   return html`<div class="w">
-    ${cab('semana', 'Lo que sigue')}
+    ${cab('semana', 'Próximas tareas')}
     <ul class="lista-w">${l.map((a) => { const c = ctx.db.clientes.find((x) => x.id === a.cliente); return html`<li key=${a.id}><button onClick=${() => ctx.abrir(a.id)}><span class="bolita" style=${`--c:${c?.color}`}></span><span class="lw-t">${a.titulo}</span><span class="lw-m">${fechaRelativa(a.fecha)}</span></button></li>`; })}</ul>
   </div>`;
 }
@@ -421,6 +421,12 @@ function WCorreoReal({ ctx }) {
           minutaDeCorreo(c, datos, ctx.yo);
         } catch (_) { /* se reintenta en la siguiente carga */ }
       }
+      // Fase 6: minutas ya existentes sin asistentes del calendario (solo traen a quien recibió las notas).
+      // Se completan una vez desde el calendario de esa persona; así cada minuta queda solo para quienes asistieron.
+      const faltan = ctx.db.minutas.filter((m) => m.fuente !== 'notion' && !m.asistentesCalendario && (m.asistentes || []).length <= 1 && (m.asistentes || []).some((x) => mismaPersona(x, ctx.yo))).slice(0, 8);
+      for (const m of faltan) {
+        try { completarAsistentes(m.id, await asistentesDeJunta(m.titulo, m.fecha, ctx.db.personas)); } catch (_) { /* siguiente carga */ }
+      }
     } catch (e) { setEstado(e.sinPermiso ? 'sin' : 'error'); }
   };
   useEffect(() => { cargar(); const t = setInterval(cargar, 5 * 60000); return () => clearInterval(t); }, []);
@@ -437,8 +443,10 @@ function WCorreoReal({ ctx }) {
     if (m) ctx.abrirMinuta(m); else window.open(c.url, '_blank', 'noopener');
   };
   const juntasVis = juntas.slice(0, 3);
-  const notasVis = notas.slice(0, Math.max(1, 3 - juntasVis.length));
-  const resto = l.filter((c) => !notasVis.includes(c));
+  // Spec del rediseño (28 nov): las notas de Gemini NO van en Correo. Se vuelven minuta solas y llegan por la campana
+  // y por «Minutas por revisar»; aquí solo queda el correo de personas.
+  const notasVis = [];
+  const resto = l.filter((c) => c.tipo !== 'transcripcion');
   const nuevos = resto.filter((m) => !m.leido).length;
   const importantes = juntasVis.length + notasVis.length;
   return html`<div class="w">
@@ -499,4 +507,11 @@ function WAgenda({ ctx }) {
           <a href=${e.meet || e.url} target="_blank" rel="noopener">${e.titulo}</a>
         </li>`)}</ul>`}
   </div>`;
+}
+
+// Un widget suelto (sin la rejilla editable): lo usa la columna derecha del nuevo Inicio.
+export function WidgetSuelto({ tipo, ctx, hoy }) {
+  const persona = ctx.yo;
+  const suyas = vigentes().filter((a) => participa(a, persona) && visiblePara(a, ctx.yo));
+  return html`<div class="w-celda t-s w-suelto"><${Widget} w=${{ id: 'suelto-' + tipo, tipo }} ctx=${ctx} persona=${persona} hoy=${hoy} suyas=${suyas} editable=${false} /></div>`;
 }

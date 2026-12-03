@@ -1,10 +1,12 @@
 // Clientes: cada cliente con su logo y su semáforo de entrega a tiempo.
 // Al abrirlo ves todo lo suyo: datos, materiales, proyectos, tareas, minutas y quién lleva qué.
+import { txtSemaforo } from './store.js?v=202612022350';
+import { reglas } from './store.js?v=202612022350';
 import { html, useState } from 'https://unpkg.com/htm@3.1.1/preact/standalone.module.js';
-import { hoyISO, CARITAS, ETAPAS_CLIENTE, PRIORIDADES, SALUD_PROYECTO, FASES_PROYECTO } from './datos.js?v=202611270840';
-import { vigentes, visiblePara, participa, estatusVisible, actualizarCliente, calificar, avanceProyecto, guardarPrefs, prefsDe, cumplimientoCliente, VENTANA_DIAS, saludProyecto } from './store.js?v=202611270840';
-import { I, Anillo, Avatar, LogoCliente, Info, Carita, fechaRelativa, haceCuanto, Migas } from './ui.js?v=202611270840';
-import { NavClientes, ChipSalud } from './proyectos.js?v=202611270840';
+import { hoyISO, CARITAS, ETAPAS_CLIENTE, PRIORIDADES, SALUD_PROYECTO, FASES_PROYECTO } from './datos.js?v=202612022350';
+import { vigentes, visiblePara, participa, estatusVisible, actualizarCliente, calificar, avanceProyecto, guardarPrefs, prefsDe, cumplimientoCliente, VENTANA_DIAS, saludProyecto, personasUnicas } from './store.js?v=202612022350';
+import { I, Anillo, Avatar, LogoCliente, Info, Carita, fechaRelativa, haceCuanto, Migas } from './ui.js?v=202612022350';
+import { NavClientes, ChipSalud } from './proyectos.js?v=202612022350';
 const FASE_NOMBRE = Object.fromEntries(FASES_PROYECTO.map((f) => [f.id, f.nombre]));
 
 const ORDEN_SALUD = { riesgo: 0, atencion: 1, bien: 2 };
@@ -14,7 +16,7 @@ const PRI = Object.fromEntries(PRIORIDADES.map((p) => [p.id, p.nombre]));
 
 // Chip del semáforo: color + texto + forma, nunca solo color.
 export function Semaforo({ cu, corto }) {
-  if (cu.pct === null) return html`<span class="sema s-nada"><i></i>${corto ? 'Sin entregas' : `Sin entregas en ${VENTANA_DIAS} días`}</span>`;
+  if (cu.pct === null) return html`<span class="sema s-nada"><i></i>${corto ? 'Sin entregas' : `Sin entregas en ${reglas().ventanaDias} días`}</span>`;
   return html`<span class=${'sema s-' + cu.salud}><i></i><b class="num">${cu.pct} %</b>${corto ? '' : ` a tiempo · ${NOMBRE_SALUD[cu.salud]}`}</span>`;
 }
 
@@ -40,7 +42,7 @@ export function Archivero({ ctx }) {
     <div class="cli-etapas" role="tablist" aria-label="Etapa">
       ${ETAPAS_CLIENTE.map((e) => html`<button key=${e.id} role="tab" aria-selected=${etapa === e.id} onClick=${() => elegirEtapa(e.id)}>${e.nombre}<span class="num">${porEtapa(e.id).length}</span></button>`)}
     </div>
-    ${etapa === 'activo' && html`<p class="cli-regla">El semáforo sale solo de la entrega a tiempo de los últimos ${VENTANA_DIAS} días, con más peso a lo de prioridad alta: <span class="sema s-bien"><i></i>95 % o más</span> <span class="sema s-atencion"><i></i>85 a 94 %</span> <span class="sema s-riesgo"><i></i>menos de 85 %</span></p>`}
+    ${etapa === 'activo' && html`<p class="cli-regla">El semáforo sale solo de la entrega a tiempo de los últimos ${reglas().ventanaDias} días, con más peso a lo de prioridad alta: <span class="sema s-bien"><i></i>${reglas().metaATiempo} % o más</span> <span class="sema s-atencion"><i></i>${reglas().umbralAtencion} a ${reglas().metaATiempo - 1} %</span> <span class="sema s-riesgo"><i></i>menos de ${reglas().umbralAtencion} %</span></p>`}
     <div class="cli-grid" data-tour="archivero">
       ${lista.map(({ c, cu }) => {
         const suyas = abiertas.filter((a) => a.cliente === c.id);
@@ -139,7 +141,7 @@ export function DetalleCliente({ id, ctx }) {
       </div>
     </header>
 
-    <div class="segmentado fc-pest" role="tablist" aria-label="Secciones del cliente">${[['proyectos', 'Proyectos', 'proyectos', proyectos.filter((p) => !p.id.startsWith('g-') && p.fase !== 'terminado').length], ['resumen', 'Resumen', 'grafica'], ['hitos', 'Hitos', 'mapa', hitosCli.length], ['minutas', 'Minutas', 'nota', minutas.length], ['materiales', 'Materiales', 'carpeta', materiales.length]]
+    <div class="segmentado fc-pest" role="tablist" aria-label="Secciones del cliente">${[['proyectos', 'Proyectos', 'proyectos', proyectos.filter((p) => !p.id.startsWith('g-') && p.fase !== 'terminado').length], ['resumen', 'Resumen', 'grafica'], ['minutas', 'Minutas', 'nota', minutas.length], ['materiales', 'Materiales', 'carpeta', materiales.length]]
       .map(([k, t, ico, n]) => html`<button key=${k} role="tab" aria-selected=${pest === k} aria-pressed=${pest === k} onClick=${() => elegirPest(k)}>${I(ico)}<span>${t}</span>${n !== undefined ? html`<span class="num pp-n">${n}</span>` : null}</button>`)}</div>
 
     ${pest === 'proyectos' && html`<${ArbolProyectos} c=${c} ctx=${ctx} abiertas=${abiertas} proyectos=${proyectos} hoy=${hoy} />`}
@@ -147,7 +149,7 @@ export function DetalleCliente({ id, ctx }) {
     ${pest === 'resumen' && html`
     <div class="ca-resumen">
       <section class=${'ca-panel fc-entrega s-' + (cu.salud || 'nada')}>
-        <h3>Entrega a tiempo<small>últimos ${VENTANA_DIAS} días</small> <${Info} t="De las tareas de este cliente que vencieron en los últimos 30 días, cuántas se cerraron a tiempo. Alta pesa 3, Media 2, Baja 1. Si la fecha la movió el cliente, cuenta la nueva. Verde: 95 % o más · amarillo: 85 a 94 % · rojo: menos de 85 %." /></h3>
+        <h3>Entrega a tiempo<small>últimos ${reglas().ventanaDias} días</small> <${Info} t=${`De las tareas de este cliente que vencieron en los últimos ${reglas().ventanaDias} días, cuántas se cerraron a tiempo. Alta pesa 3, Media 2, Baja 1. Si la fecha la movió el cliente, cuenta la nueva. ${txtSemaforo()}.`} /></h3>
         <div class="fc-pct">
           <b class="num">${cu.pct === null ? '—' : cu.pct + ' %'}</b>
           ${cu.salud && html`<span class=${'sema s-' + cu.salud}><i></i>${NOMBRE_SALUD[cu.salud]}</span>`}
@@ -183,7 +185,7 @@ export function DetalleCliente({ id, ctx }) {
 
     <div class="ca-cuerpo">
       <section class="ca-bloque ca-pend">
-        <h3>Lo que sigue<button class="enlace" onClick=${() => verPipeline()}>Ver en pipeline</button></h3>
+        <h3>Próximas tareas<button class="enlace" onClick=${() => verPipeline()}>Ver en pipeline</button></h3>
         ${abiertas.length === 0 ? html`<p class="ca-vacio">Sin pendientes. ${I('check')}</p>` : html`<ul class="ca-lista">${[...abiertas].sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(0, 6).map((a) => {
           const p = db.personas.find((x) => x.id === a.responsable);
           const ev = estatusVisible(a);
@@ -193,8 +195,8 @@ export function DetalleCliente({ id, ctx }) {
         })}</ul>`}
       </section>
       <section class="ca-bloque">
-        <h3>Qué le toca a cada quien</h3>
-        <div class="ca-personas">${db.personas.map((p) => {
+        <h3>Tareas por responsable</h3>
+        <div class="ca-personas">${personasUnicas(yo).map((p) => {
           const suyas = abiertas.filter((a) => participa(a, p.id));
           const v = suyas.filter((a) => a.fecha < hoy).length;
           return html`<button key=${p.id} class="ca-per" onClick=${() => verPipeline(p.id === yo ? 'yo' : p.id)} disabled=${!suyas.length}>
@@ -203,9 +205,6 @@ export function DetalleCliente({ id, ctx }) {
       </section>
     </div>`}
 
-    ${pest === 'hitos' && html`<section class="ca-bloque">${hitosCli.length ? html`<ul class="ca-lista">${hitosCli.map((h) => { const p = db.proyectos.find((x) => x.id === h.proyecto); const tarde = h.estado !== 'cumplido' && h.fechaInterna && h.fechaInterna < hoy;
-        return html`<li key=${h.id}><a class="fila-enlace" href=${p ? '#/proyecto/' + p.id : '#/hitos'}>${I(h.estado === 'cumplido' ? 'check' : 'mapa')}<span class="cl-t">${h.nombre}</span><span class="cl-f">${p?.nombre || ''}</span><span class=${'num cl-f' + (tarde ? ' rojo' : '')}>${h.fechaInterna ? fechaRelativa(h.fechaInterna) : '—'}</span></a></li>`; })}</ul>`
-        : html`<p class="ca-vacio">Sin hitos en Notion para ${c.nombre}.</p>`}</section>`}
 
     ${pest === 'minutas' && html`<div class="ca-cuerpo">
       <section class="ca-bloque">

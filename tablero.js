@@ -1,12 +1,14 @@
 // Tablero «Cómo va Spark225»: entrega a tiempo de toda la agencia, semáforo de clientes,
 // tendencia por semana, cómo va cada persona y qué hay abierto por prioridad.
 // Todo sale de las tareas del Portal (que ya traen lo de Notion). No hay cifras de ejemplo.
+import { txtSemaforo } from './store.js?v=202612022350';
+import { reglas } from './store.js?v=202612022350';
 import { html, useState } from 'https://unpkg.com/htm@3.1.1/preact/standalone.module.js';
-import { hoyISO, sumarDias, PRIORIDADES } from './datos.js?v=202611270840';
-import { vigentes, visiblePara, cumplimiento, evaluarEntrega, VENTANA_DIAS, saludProyecto } from './store.js?v=202611270840';
-import { I, Avatar, LogoCliente, Info, fechaCorta } from './ui.js?v=202611270840';
-const T_ENTREGA = 'Porcentaje de tareas que se cerraron en su fecha compromiso, de las que vencieron en el periodo. Una tarea Alta pesa 3, una Media 2 y una Baja 1. Si la fecha la movió el cliente o algo externo, cuenta la nueva; si la movimos nosotros, cuenta la original. Verde: 95 % o más · amarillo: 85 a 94 % · rojo: menos de 85 %.';
-import { Semaforo, NOMBRE_SALUD } from './archivero.js?v=202611270840';
+import { hoyISO, sumarDias, PRIORIDADES } from './datos.js?v=202612022350';
+import { vigentes, visiblePara, cumplimiento, evaluarEntrega, VENTANA_DIAS, saludProyecto, personasUnicas, mismaPersona } from './store.js?v=202612022350';
+import { I, Avatar, LogoCliente, Info, fechaCorta } from './ui.js?v=202612022350';
+const T_ENTREGA = 'Porcentaje de tareas que se cerraron en su fecha compromiso, de las que vencieron en el periodo. Una tarea Alta pesa 3, una Media 2 y una Baja 1. Si la fecha la movió el cliente o algo externo, cuenta la nueva; si la movimos nosotros, cuenta la original. ';
+import { Semaforo, NOMBRE_SALUD } from './archivero.js?v=202612022350';
 
 const lunesDe = (iso) => { const d = new Date(iso + 'T12:00:00'); return sumarDias(iso, -((d.getDay() + 6) % 7)); };
 const fmtDia = (iso) => new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' }).format(new Date(iso + 'T12:00:00')).replace('.', '');
@@ -18,7 +20,7 @@ export function Tablero({ ctx, pestana = 'enfoque' }) {
     const tema = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
     return html`<div class="tablero tb-fm">
       <header class="cab-inicio"><div class="cab-dia"><h1>Cómo va Spark225</h1></div>${pestanas}</header>
-      <iframe class="fm-marco" src=${`./focusmap/?v=202611270840&tema=${tema}${ctx.enNube ? '' : '&demo=1'}`} title="Focus Map"></iframe>
+      <iframe class="fm-marco" src=${`./focusmap/?v=202612022350&tema=${tema}${ctx.enNube ? '' : '&demo=1'}`} title="Focus Map"></iframe>
       <a class="fm-abrir" href=${`./focusmap/?tema=${tema}${ctx.enNube ? '' : '&demo=1'}`} target="_blank" rel="noopener">${I('externo')}Abrir el Focus Map en pantalla completa</a>
     </div>`;
   }
@@ -31,7 +33,7 @@ export function Tablero({ ctx, pestana = 'enfoque' }) {
 function TableroEntregas({ ctx, pestanas }) {
   const { db, yo } = ctx;
   const hoy = hoyISO();
-  const [ventana, setVentana] = useState(VENTANA_DIAS);
+  const [ventana, setVentana] = useState(reglas().ventanaDias);
   const total = cumplimiento(() => true, hoy, ventana);
   const activos = db.clientes.filter((c) => !c.privado && (c.etapa || 'activo') === 'activo' && c.id !== 'interno');
   const porCliente = activos.map((c) => ({ c, cu: cumplimiento((a) => a.cliente === c.id, hoy, ventana) }))
@@ -53,7 +55,7 @@ function TableroEntregas({ ctx, pestanas }) {
 
     <section class=${'tb-hero s-' + (total.salud || 'nada')}>
       <div class="tb-num">
-        <span class="tb-etq">Entrega a tiempo de Spark225 <${Info} t=${T_ENTREGA} /></span>
+        <span class="tb-etq">Entrega a tiempo de Spark225 <${Info} t=${T_ENTREGA + txtSemaforo() + '.'} /></span>
         <b class="num">${total.pct === null ? '—' : total.pct}<small>${total.pct === null ? '' : '%'}</small></b>
         ${total.salud ? html`<span class=${'sema s-' + total.salud}><i></i>${NOMBRE_SALUD[total.salud]}</span>` : html`<span class="sema s-nada"><i></i>Sin entregas en el periodo</span>`}
       </div>
@@ -63,7 +65,7 @@ function TableroEntregas({ ctx, pestanas }) {
         <div><dt>Vencen esta semana</dt><dd>${semana7.length}</dd></div>
         <div><dt>Clientes en riesgo</dt><dd class=${conteo.riesgo ? 'rojo' : ''}>${conteo.riesgo}<small> de ${activos.length}</small></dd></div>
       </dl>
-      <p class="tb-regla"><span class="sema s-bien"><i></i>95 % o más</span><span class="sema s-atencion"><i></i>85 a 94 %</span><span class="sema s-riesgo"><i></i>menos de 85 %</span><span class="tenue">Alta pesa 3, Media 2, Baja 1 · últimos ${ventana} días</span></p>
+      <p class="tb-regla"><span class="sema s-bien"><i></i>${reglas().metaATiempo} % o más</span><span class="sema s-atencion"><i></i>${reglas().umbralAtencion} a ${reglas().metaATiempo - 1} %</span><span class="sema s-riesgo"><i></i>menos de ${reglas().umbralAtencion} %</span><span class="tenue">Alta pesa 3, Media 2, Baja 1 · últimos ${ventana} días</span></p>
     </section>
 
     <div class="tb-rejilla">
@@ -74,23 +76,23 @@ function TableroEntregas({ ctx, pestanas }) {
       </section>
 
       <section class="tb-panel">
-        <h2>Clientes activos <${Info} t="La misma entrega a tiempo, solo con las tareas de cada cliente activo. La raya vertical marca la meta de 95 %. Toca un cliente para ver qué llegó tarde." /></h2>
+        <h2>Clientes activos <${Info} t=${`La misma entrega a tiempo, solo con las tareas de cada cliente activo. La raya vertical marca la meta de ${reglas().metaATiempo} %. Toca un cliente para ver qué llegó tarde.`} /></h2>
         <p class="tb-sub">${conteo.bien} van bien · ${conteo.atencion} en atención · ${conteo.riesgo} en riesgo</p>
         ${porCliente.length === 0 ? html`<p class="ca-vacio">Aún no hay clientes activos.</p>` : html`<ul class="tb-clientes">${porCliente.map(({ c, cu }) => html`<li key=${c.id}>
           <a href=${'#/cliente/' + c.id} title=${cu.pct === null ? 'Sin entregas en el periodo' : `${cu.nATiempo} de ${cu.evaluadas.length} a tiempo · ${NOMBRE_SALUD[cu.salud]}`}>
             <${LogoCliente} c=${c} tam="s" /><span class="tb-cn">${c.nombre}</span>
-            <span class="tb-barra" aria-hidden="true"><i class=${'s-' + (cu.salud || 'nada')} style=${`width:${cu.pct ?? 0}%`}></i><span class="tb-meta" style="left:95%"></span></span>
+            <span class="tb-barra" aria-hidden="true"><i class=${'s-' + (cu.salud || 'nada')} style=${`width:${cu.pct ?? 0}%`}></i><span class="tb-meta" style=${`left:${reglas().metaATiempo}%`}></span></span>
             <${Semaforo} cu=${cu} corto /></a></li>`)}</ul>`}
       </section>
 
       <section class="tb-panel">
         <h2>Por persona <${Info} t="Entrega a tiempo de las tareas donde la persona es responsable, y cuántas tiene vencidas hoy." /></h2>
         <p class="tb-sub">Entrega a tiempo de lo que tiene a su cargo y lo que ya se le venció.</p>
-        <ul class="tb-personas">${db.personas.map((p) => {
-          const cu = cumplimiento((a) => a.responsable === p.id, hoy, ventana);
-          const v = vencidas.filter((a) => a.responsable === p.id).length;
+        <ul class="tb-personas">${personasUnicas(ctx.yo).map((p) => {
+          const cu = cumplimiento((a) => mismaPersona(a.responsable, p.id), hoy, ventana);
+          const v = vencidas.filter((a) => mismaPersona(a.responsable, p.id)).length;
           return html`<li key=${p.id}><${Avatar} p=${p} /><span class="tb-cn">${p.id === yo ? 'Tú' : p.corto}</span>
-            <span class="tb-barra" aria-hidden="true"><i class=${'s-' + (cu.salud || 'nada')} style=${`width:${cu.pct ?? 0}%`}></i><span class="tb-meta" style="left:95%"></span></span>
+            <span class="tb-barra" aria-hidden="true"><i class=${'s-' + (cu.salud || 'nada')} style=${`width:${cu.pct ?? 0}%`}></i><span class="tb-meta" style=${`left:${reglas().metaATiempo}%`}></span></span>
             <${Semaforo} cu=${cu} corto />${v ? html`<em class="num rojo">${v} vencida${v === 1 ? '' : 's'}</em>` : html`<em class="num tenue">al día</em>`}</li>`;
         })}</ul>
       </section>
@@ -172,7 +174,7 @@ function PorPrioridad({ abiertas, hoy }) {
 export function HighlightsSpark({ ctx }) {
   const { db, yo } = ctx;
   const hoy = hoyISO();
-  const total = cumplimiento(() => true, hoy, VENTANA_DIAS);
+  const total = cumplimiento(() => true, hoy, reglas().ventanaDias);
   const lunes = lunesDe(hoy);
   const visibles = vigentes().filter((a) => visiblePara(a, yo) && a.cliente !== 'personal');
   const cerradas = visibles.filter((a) => a.estatus === 'hecho' && (a.cerrada || '').slice(0, 10) >= lunes)
@@ -186,7 +188,7 @@ export function HighlightsSpark({ ctx }) {
 
   return html`<section class="hl" aria-label="Highlights de Spark225">
     <a href="#/tablero/entregas" class=${'hl-it hl-main s-' + (total.salud || 'nada')}>
-      <span class="hl-etq">Spark225 · entrega a tiempo <${Info} t=${T_ENTREGA} /></span>
+      <span class="hl-etq">Spark225 · entrega a tiempo <${Info} t=${T_ENTREGA + txtSemaforo() + '.'} /></span>
       <b class="num">${total.pct === null ? '—' : total.pct + ' %'}</b>
       <span class="hl-sub">${total.salud ? html`<span class=${'sema s-' + total.salud}><i></i>${NOMBRE_SALUD[total.salud]}</span>` : 'Sin entregas en 30 días'}</span>
     </a>
@@ -196,7 +198,7 @@ export function HighlightsSpark({ ctx }) {
       <span class="hl-sub hl-caras">${cerradas.slice(0, 4).map((a) => html`<${Avatar} key=${a.id} p=${db.personas.find((p) => p.id === a.responsable)} />`)}${cerradas[0] ? html`<span class="hl-ult">${cerradas[0].titulo}</span>` : 'Aún nada'}</span>
     </a>
     <a href="#/clientes" class="hl-it">
-      <span class="hl-etq">Clientes activos <${Info} t="Clientes en etapa «Activo». Los puntos cuentan cuántos van bien (95 % o más a tiempo), en atención (85 a 94 %) y en riesgo (menos de 85 %)." /></span>
+      <span class="hl-etq">Clientes activos <${Info} t=${`Clientes en etapa «Activo». Los puntos cuentan cuántos van bien (${reglas().metaATiempo} % o más a tiempo), en atención (${reglas().umbralAtencion} a ${reglas().metaATiempo - 1} %) y en riesgo (menos de ${reglas().umbralAtencion} %).`} /></span>
       <b class="num">${activos.length}</b>
       <span class="hl-sub hl-semas"><span class="sema s-bien"><i></i>${salud.bien}</span><span class="sema s-atencion"><i></i>${salud.atencion}</span><span class="sema s-riesgo"><i></i>${salud.riesgo}</span></span>
     </a>
@@ -223,7 +225,7 @@ function OrdenLimpieza({ ctx }) {
   const revision = vivas.filter((a) => a.estatus === 'esperando' && dias(ultimoMov(a)) > 7);
   const activos = db.proyectos.filter((p) => !p.id.startsWith('g-') && (p.fase || 'en_curso') !== 'terminado' && p.fase !== 'por_iniciar');
   const sinResp = activos.filter((p) => !p.responsable);
-  const sinAct = activos.filter((p) => { const s = saludProyecto(p, hoy); return s.salud !== 'programa' && (s.dias === null || s.dias > 21); });
+  const sinAct = activos.filter((p) => { const s = saludProyecto(p, hoy); return s.salud !== 'programa' && (s.dias === null || s.dias > reglas().diasAmarillo); });
   const per = (id) => db.personas.find((x) => x.id === id);
   const cli = (id) => db.clientes.find((c) => c.id === id);
   const filaTarea = (a, extra) => html`<li key=${a.id}><button onClick=${() => ctx.abrir(a.id)}><span class="cl-t">${a.titulo}</span><small class="tenue">${cli(a.cliente)?.nombre || ''}</small><${Avatar} p=${per(a.responsable)} /><span class="num cl-f">${extra}</span></button></li>`;
@@ -237,7 +239,7 @@ function OrdenLimpieza({ ctx }) {
     ${bloque('Tareas sin fecha compromiso', 'En Notion no tienen «Fecha Compromiso de Entrega», así que no se puede medir si llegan a tiempo. Ponles fecha.', sinFecha, (a) => filaTarea(a, 'sin fecha'), 'Todas tienen fecha.')}
     ${bloque('Tareas estancadas', 'Abiertas y sin ningún movimiento en más de 7 días.', estancadas, (a) => filaTarea(a, `${dias(ultimoMov(a))} d`), 'Nada estancado.')}
     ${bloque('En revisión hace más de 7 días', 'Esperan respuesta (del cliente o de otra persona) desde hace más de una semana.', revision, (a) => filaTarea(a, `${dias(ultimoMov(a))} d`), 'Nada esperando de más.')}
-    ${bloque('Proyectos sin actualización ejecutiva', 'Activos y sin «Actualización ejecutiva» en más de 21 días (se actualiza en Notion).', sinAct, (p) => filaProy(p, saludProyecto(p, hoy).dias === null ? 'sin fecha' : `${saludProyecto(p, hoy).dias} d`), 'Todos al día.')}
+    ${bloque('Proyectos sin actualización ejecutiva', `Activos y sin «Actualización ejecutiva» en más de ${reglas().diasAmarillo} días (se actualiza en Notion).`, sinAct, (p) => filaProy(p, saludProyecto(p, hoy).dias === null ? 'sin fecha' : `${saludProyecto(p, hoy).dias} d`), 'Todos al día.')}
     ${bloque('Proyectos sin responsable', 'Activos y sin «Project Owner» en Notion.', sinResp, (p) => filaProy(p, ''), 'Todos tienen responsable.')}
   </div>`;
 }

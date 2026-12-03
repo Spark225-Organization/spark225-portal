@@ -1,32 +1,41 @@
 import { html, render, useState, useEffect, useRef, useCallback, useErrorBoundary } from 'https://unpkg.com/htm@3.1.1/preact/standalone.module.js';
-import { ESTATUS, CAPACIDAD_SEMANA, hoyISO, sumarDias } from './datos.js?v=202611270840';
+import { PaginaPropia } from './bloques.js?v=202612022350';
+import { ESTATUS, CAPACIDAD_SEMANA, hoyISO, sumarDias } from './datos.js?v=202612022350';
 import {
-  store, vigentes, participa, siguienteEstatus, cambiarEstatus, alternarFoco, archivar, restaurar,
+  store, vigentes, participa, siguienteEstatus, cambiarEstatus, ponerEnEspera, alternarFoco, archivar, restaurar, tienePoder, conPoderes, ponerSoloLectura,
   borrarDefinitivo, marcarAvisosLeidos, horasEstimadas, esAdmin, mover, visiblePara, actualizar, prefsDe, sinLeerChat, historialGlobal, errorGuardado,
-  conectarNube, nube, escucharNube, reintentarSubida, refrescarPersonas, enFiltroInicio, reasignarTareas } from './store.js?v=202611270840';
-import { I, Anillo, Avatar, fechaRelativa, haceCuanto } from './ui.js?v=202611270840';
-import { CajonActividad, HojaMotivo } from './actividad.js?v=202611270840';
-import { AltaRapida } from './mecha.js?v=202611270840';
-import { Inicio } from './vistas.js?v=202611270840';
-import { Pipeline, HojaMinuta } from './pipeline.js?v=202611270840';
-import { Archivero, DetalleCliente } from './archivero.js?v=202611270840';
-import { Tablero } from './tablero.js?v=202611270840';
-import { Portafolio, DetalleProyecto } from './proyectos.js?v=202611270840';
-import { MaestroTareas, MaestroHitos, MaestroRiesgos, MaestroMinutas } from './bases.js?v=202611270840';
-import { RecursosHumanos, areaDe } from './rh.js?v=202611270840';
-import { EditarPerfil, aplicarInterfaz } from './perfil.js?v=202611270840';
-import { AsistenteTarea, AsistenteCliente, AsistenteProyecto, MenuCrear } from './asistente.js?v=202611270840';
-import { Chat } from './chat.js?v=202611270840';
-import { Login, NuevaClave, Pendiente, Cargando } from './login.js?v=202611270840';
-import { sesionActual, alCambiarSesion, miPerfil, salirNube, aprobarPersona, invitarPersona, cargarTodo, sincronizarNotion, marcarGoogle } from './nube.js?v=202611270840';
-import { Bienvenida as Conexiones } from './bienvenida.js?v=202611270840';
-import { Instalar } from './instalar.js?v=202611270840';
-import { notificar, activarPush } from './avisos.js?v=202611270840';
-import { Bienvenida, Recorrido } from './tour.js?v=202611270840';
-import { useArrastre } from './arrastre.js?v=202611270840';
-import { Galeria } from './widgets.js?v=202611270840';
-import { ListaReportes, EditorReporte } from './reportes.js?v=202611270840';
-import { Ayuda } from './ayuda.js?v=202611270840';
+  conectarNube, nube, escucharNube, reintentarSubida, refrescarPersonas, enFiltroInicio, reasignarTareas, mantenimiento as mantenimientoActivo, uiActiva, TEMA_BASE, ponerModoUI } from './store.js?v=202612022350';
+import { I, Anillo, Avatar, fechaRelativa, haceCuanto } from './ui.js?v=202612022350';
+import { CajonActividad, HojaMotivo } from './actividad.js?v=202612022350';
+import { AltaRapida } from './mecha.js?v=202612022350';
+import { Inicio } from './vistas.js?v=202612022350';
+import { Pipeline, HojaMinuta } from './pipeline.js?v=202612022350';
+import { Archivero, DetalleCliente } from './archivero.js?v=202612022350';
+import { Tablero } from './tablero.js?v=202612022350';
+import { Portafolio, DetalleProyecto } from './proyectos.js?v=202612022350';
+import { MaestroTareas, MaestroRiesgos, MaestroMinutas } from './bases.js?v=202612022350';
+import { RecursosHumanos, areaDe } from './rh.js?v=202612022350';
+import { EditarPerfil, aplicarInterfaz } from './perfil.js?v=202612022350';
+import { AsistenteTarea, AsistenteCliente, AsistenteProyecto, MenuCrear } from './asistente.js?v=202612022350';
+import { Chat } from './chat.js?v=202612022350';
+import { Login, NuevaClave, Pendiente, Cargando } from './login.js?v=202612022350';
+import { sesionActual, alCambiarSesion, miPerfil, salirNube, aprobarPersona, invitarPersona, cargarTodo, sincronizarNotion, marcarGoogle, registrarAuditoria } from './nube.js?v=202612022350';
+import { FranjaModo, FranjaVerComo, FranjaAnuncio, PantallaMantenimiento, PanelAdmin, PanelProgramador } from './admin.js?v=202612022350';
+import { Bienvenida as Conexiones } from './bienvenida.js?v=202612022350';
+import { Instalar } from './instalar.js?v=202612022350';
+import { notificar, activarPush } from './avisos.js?v=202612022350';
+import { Bienvenida, Recorrido } from './tour.js?v=202612022350';
+import { useArrastre } from './arrastre.js?v=202612022350';
+import { Galeria } from './widgets.js?v=202612022350';
+import { ListaReportes, EditorReporte } from './reportes.js?v=202612022350';
+import { Ayuda } from './ayuda.js?v=202612022350';
+import { InicioPortal } from './inicio-portal.js?v=202612022350';
+import { MenuLateral, TableroArea, BaseConocimiento, MiPagina, barraCelular, ItemBarra, activoDe } from './portal-nav.js?v=202612022350';
+import { MiTrabajo } from './mi-trabajo.js?v=202612022350';
+import { MiDesempeno, TableroAreaCompleto } from './mi-desempeno.js?v=202612022350';
+import { RevisionMinuta } from './minuta-revision.js?v=202612022350';
+import { ClientesLista, ClienteDetalle, PipelinePreventa } from './clientes-portal.js?v=202612022350';
+import { ProyectosPortal } from './proyectos-carpetas.js?v=202612022350';
 
 function useStore() {
   const [, set] = useState(0);
@@ -65,8 +74,8 @@ function useHistorial() {
 function NavHistorial() {
   const { atras, adelante } = useHistorial();
   return html`<div class="nav-hist" role="group" aria-label="Navegación">
-    <button class="icon-btn" onClick=${() => history.back()} disabled=${!atras} aria-label="Atrás" title="Atrás">${I('flecha')}</button>
-    <button class="icon-btn" onClick=${() => history.forward()} disabled=${!adelante} aria-label="Adelante" title="Adelante">${I('adelante')}</button>
+    <button class="btn chico nav-h" onClick=${() => history.back()} disabled=${!atras} title="Volver a la pantalla anterior">${I('flecha')}<span>Atrás</span></button>
+    <button class="btn chico nav-h" onClick=${() => history.forward()} disabled=${!adelante} title="Ir a la pantalla siguiente">${I('adelante')}<span>Adelante</span></button>
   </div>`;
 }
 const leerLocal = (k, d) => { try { return localStorage.getItem(k) || d; } catch (_) { return d; } };
@@ -78,7 +87,12 @@ function App() {
   const ruta = useRuta();
   const arr = useArrastre();
   const [yo, setYo] = useState(() => { const v = leerLocal('ssam-equipo-yo', 'adan'); return db.personas.some((p) => p.id === v) ? v : 'adan'; });
-  const [tema, setTema] = useState(() => leerLocal('ssam-equipo-tema', 'dark'));
+  const [tema, setTema] = useState(() => leerLocal('ssam-equipo-tema2', 'light'));
+  // Modo con poderes (Fase A0): se recuerda en este navegador, pero solo vale si la persona tiene ese poder.
+  const [modoGuardado, setModoGuardado] = useState(() => leerLocal('ssam-modo', ''));
+  // «Ver como» (Fase A1): guarda quién es en realidad; mientras, el Portal se ve como la otra persona y en solo lectura.
+  const [viendoComo, setViendoComo] = useState(null);
+  const [rolPrevia, setRolPrevia] = useState(null);
   const [fecha, setFecha] = useState(hoyISO());
   const [cajon, setCajon] = useState(null);
   const [menu, setMenu] = useState(null);
@@ -95,6 +109,7 @@ function App() {
   const [fase, setFase] = useState('cargando');
   const [fallo, setFallo] = useState('');
   const [correoPend, setCorreoPend] = useState('');
+  const [suspendido, setSuspendido] = useState(false);
   const [estNube, setEstNube] = useState({ ...nube });
   const iniciando = useRef(false);
   const faseRef = useRef('cargando');
@@ -107,7 +122,7 @@ function App() {
   const [bienvenida, setBienvenida] = useState(null);
   const [instalar, setInstalar] = useState(false);
 
-  useEffect(() => { document.documentElement.dataset.theme = tema; escribirLocal('ssam-equipo-tema', tema); }, [tema]);
+  useEffect(() => { document.documentElement.dataset.theme = tema; escribirLocal('ssam-equipo-tema2', tema); }, [tema]);
   const [editarPerfil, setEditarPerfil] = useState(false);
   useEffect(() => { escribirLocal('ssam-equipo-yo', yo); }, [yo]);
   useEffect(() => { setChat(null); setCajon(null); setMenuCrear(false); setMinuta(null); }, [ruta]);
@@ -145,7 +160,7 @@ function App() {
     try {
       setFase('cargando');
       const p = await miPerfil(s.user.id);
-      if (!p || p.permiso === 'pendiente') { setCorreoPend(s.user.email); setFase('pendiente'); return; }
+      if (!p || p.permiso === 'pendiente' || p.suspendido) { setCorreoPend(s.user.email); setSuspendido(!!p?.suspendido); setFase('pendiente'); return; }
       if (p.google_conectado) marcarGoogle(true);
       activarPush(p.id); // si ya dio permiso de avisos, mantiene dado de alta este dispositivo
       await conectarNube(p);
@@ -179,13 +194,17 @@ function App() {
   const proyectoRuta = ruta.startsWith('/proyecto/') ? decodeURIComponent(ruta.split('/')[2] || '') : null;
   const reporteRuta = ruta.startsWith('/reporte/') ? decodeURIComponent(ruta.split('/')[2] || '') : null;
   const rhRuta = ruta === '/equipo' ? 'personas' : ruta.startsWith('/rh') ? (['documentos', 'personas'].includes(ruta.split('/')[2]) ? ruta.split('/')[2] : 'spark') : null;
-  const vista = clienteRuta ? 'cliente' : proyectoRuta ? 'proyecto' : reporteRuta ? 'reporte' : rhRuta ? 'rh' : ruta.startsWith('/tablero') ? 'tablero' : { '/papelera': 'papelera', '/historial': 'historial', '/pipeline': 'pipeline', '/clientes': 'clientes', '/proyectos': 'proyectos', '/tareas': 'tareas', '/hitos': 'hitos', '/riesgos': 'riesgos', '/minutas': 'minutas', '/reportes': 'reportes' }[ruta] || 'dia';
+  const vista = clienteRuta ? 'cliente' : proyectoRuta ? 'proyecto' : reporteRuta ? 'reporte' : rhRuta ? 'rh' : ruta.startsWith('/tablero') ? 'tablero' : ruta.startsWith('/area/') ? 'area' : ruta.startsWith('/p/') ? 'pagina' : ruta.startsWith('/persona/') && persona !== yo ? 'persona' : { '/papelera': 'papelera', '/historial': 'historial', '/pipeline': 'pipeline', '/clientes': 'clientes', '/proyectos': 'proyectos', '/tareas': 'tareas', '/riesgos': 'riesgos', '/minutas': 'minutas', '/reportes': 'reportes', '/mi': 'mi', '/base': 'base', '/admin': 'admin', '/programador': 'programador' }[ruta] || 'dia';
   const vistaCal = prefsDe(yo).vista;
 
   const ctx = {
     db, yo, persona, fecha, setFecha, toast, ultimoCliente, setUltimoCliente,
     abrirChat: (canal) => setChat({ canal }),
-    ponerEstatus: (a, e) => { const r = cambiarEstatus(a.id, e, yo); if (!r.ok) toast(r.motivo); },
+    ponerEstatus: (a, e) => {
+      const r = cambiarEstatus(a.id, e, yo);
+      if (r.pideMotivo) { const m = prompt('¿Por qué queda en espera? (obligatorio)'); if (m && m.trim()) { ponerEnEspera(a.id, m, yo); toast('En espera'); } return; }
+      if (!r.ok) toast(r.motivo);
+    },
     cambiarCliente: (a, c) => { if (a.cliente !== c) { actualizar(a.id, { cliente: c, proyecto: 'g-' + c }, yo); toast('Cliente cambiado'); } },
     abrirGaleria: (agregar) => setGaleria({ agregar }),
     abrir: (id) => setCajon({ id }),
@@ -194,6 +213,28 @@ function App() {
     nueva: (extra = {}) => setAsis({ tipo: 'tarea', inicial: extra }),
     crear: (tipo, inicial = {}) => { setMenuCrear(false); setAsis({ tipo, inicial }); },
     abrirMinuta: (id) => setMinuta(id),
+    abrirBuscar: () => setPaleta(true),
+    modo: !viendoComo && modoGuardado && tienePoder(yo, modoGuardado) ? modoGuardado : null,
+    viendoComo,
+    verComo: (id, motivo) => {
+      if (!tienePoder(yo, 'administrador')) return;
+      registrarAuditoria(yo, { accion: 'personas: ver como', objeto: db.personas.find((p) => p.id === id)?.email, motivo }).catch(() => {});
+      ponerSoloLectura(true); setViendoComo(yo); setYo(id); location.hash = '#/';
+    },
+    terminarVerComo: () => {
+      registrarAuditoria(viendoComo, { accion: 'personas: terminó ver como', objeto: db.personas.find((p) => p.id === yo)?.email }).catch(() => {});
+      ponerSoloLectura(false); location.hash = '#/admin'; setTimeout(() => location.reload(), 50); // al recargar se descarta todo lo que se haya movido en pantalla
+    },
+    // Todo lo que se haga con poderes queda en la bitácora (la base solo acepta registros de quien los tiene).
+    rolPrevia: modoGuardado === 'programador' ? rolPrevia : null, setRolPrevia,
+    registrar: (accion, extra = {}) => { const real = viendoComo || yo; if (fase === 'nube' && conPoderes(real)) registrarAuditoria(real, { accion, ...extra }).catch(() => {}); },
+    cambiarModo: (m) => {
+      const antes = modoGuardado && tienePoder(yo, modoGuardado) ? modoGuardado : null;
+      if (m && !tienePoder(yo, m)) return toast('No tienes ese poder');
+      setModoGuardado(m || ''); escribirLocal('ssam-modo', m || '');
+      if (antes) ctx.registrar('modo: salió de ' + antes);
+      if (m) { ctx.registrar('modo: entró a ' + m); location.hash = m === 'administrador' ? '#/admin' : '#/programador'; }
+    },
     enNube: fase === 'nube',
     avanzar: (a) => {
       const de = a.estatus;
@@ -231,7 +272,7 @@ function App() {
   });
 
   if (fase === 'cargando' || fase === 'error') return html`<${Cargando} error=${fase === 'error' ? fallo : ''} reintentar=${() => sesionActual().then(iniciar)} salir=${() => salirNube()} />`;
-  if (fase === 'pendiente') return html`<${Pendiente} correo=${correoPend} />`;
+  if (fase === 'pendiente') return html`<${Pendiente} correo=${correoPend} suspendido=${suspendido} />`;
   if (fase === 'clave') return html`<${NuevaClave} listo=${() => sesionActual().then(iniciar)} />`;
   if (fase === 'login') return html`<${Login} entrarDemo=${() => {
     escribirLocal('ssam-equipo-sesion', 'demo'); setYo('adan'); setFase('demo'); location.hash = '#/'; setTimeout(() => setTour('pasos'), 450);
@@ -241,15 +282,25 @@ function App() {
 
   const yoP = db.personas.find((p) => p.id === yo);
   const prefsYo = prefsDe(yo);
-  aplicarInterfaz(prefsYo); // barato e idempotente; aquí no puede ir un hook (hay returns antes). Incluye el menú abajo o a un lado.
+  ponerModoUI(ctx.modo);
+  const uiTema = uiActiva(ctx.modo).tema;
+  aplicarInterfaz({ ...prefsYo, densidad: prefsYo.densidad || uiTema.densidad });
+  aplicarTema(uiTema); // barato e idempotente; aquí no puede ir un hook (hay returns antes). Incluye el menú abajo o a un lado.
   const misAvisos = db.avisos.filter((n) => n.para === yo);
   const sinLeer = misAvisos.filter((n) => !n.leido).length;
   const arrastrandoAlgo = !!arr && !arr.datos?.nodo;
   const chatSinLeer = sinLeerChat(yo);
+  const barra = barraCelular(ctx);
   const cerrarTour = () => { setTour(null); escribirLocal('ssam-equipo-tour', '1'); };
 
+  const pantallaMant = enNube && html`<${PantallaMantenimiento} ctx=${ctx} salir=${salir} />`;
+  if (enNube && mantenimientoActivo() && !tienePoder(yo, 'administrador') && !tienePoder(yo, 'programador')) return pantallaMant;
   return html`
-    <div class="app">
+    <div class=${'app' + (ctx.modo || viendoComo ? ' con-modo' : '')}>
+      <${FranjaModo} ctx=${ctx} />
+      <${FranjaVerComo} ctx=${ctx} />
+      <${FranjaAnuncio} ctx=${ctx} />
+      <${MenuLateral} vista=${vista} ruta=${ruta} ctx=${ctx} yoP=${yoP} nuevaTarea=${() => ctx.nueva()} abrirPerfil=${() => setPerfil(true)} />
       <header class="top">
         <button class="yo-btn" onClick=${() => setPerfil(true)} aria-label="Tu perfil"><${Avatar} p=${yoP} grande /></button>
         <${NavHistorial} />
@@ -266,13 +317,19 @@ function App() {
       <main class="principal">
         ${errorGuardado && html`<div class="aviso-guardado" role="alert">${I('alerta')}No se pudo guardar en este navegador. Descarga un respaldo desde tu perfil.</div>`}
         <${Protegido} key=${vista + (clienteRuta || '') + (proyectoRuta || '')}>
-          ${vista === 'dia' && html`<${Inicio} ...${ctx} />`}
-          ${vista === 'pipeline' && html`<${Pipeline} ctx=${ctx} />`}
-          ${vista === 'clientes' && html`<${Archivero} ctx=${ctx} />`}
-          ${vista === 'cliente' && html`<${DetalleCliente} id=${clienteRuta} ctx=${ctx} />`}
-          ${vista === 'proyectos' && html`<${Portafolio} ctx=${ctx} />`}
+          ${vista === 'dia' && (persona === yo ? html`<${InicioPortal} ...${ctx} />` : html`<${Inicio} ...${ctx} />`)}
+          ${vista === 'mi' && html`<${MiPagina} ctx=${ctx} MiTrabajo=${MiTrabajo} MiDesempeno=${MiDesempeno} />`}
+          ${vista === 'persona' && html`<${MiPagina} key=${persona} ctx=${ctx} MiTrabajo=${MiTrabajo} MiDesempeno=${MiDesempeno} persona=${persona} />`}
+          ${vista === 'base' && html`<${BaseConocimiento} ctx=${ctx} />`}
+          ${vista === 'admin' && html`<${PanelAdmin} ctx=${ctx} />`}
+          ${vista === 'programador' && html`<${PanelProgramador} ctx=${ctx} />`}
+          ${vista === 'area' && html`<${TableroAreaCompleto} key=${ruta} id=${ruta.split('/')[2]} ctx=${ctx} />`}
+          ${vista === 'pagina' && html`<${PaginaPropia} key=${ruta} slug=${decodeURIComponent(ruta.split('/')[2] || '')} ctx=${ctx} />`}
+          ${vista === 'pipeline' && html`<${PipelinePreventa} ctx=${ctx} />`}
+          ${vista === 'clientes' && html`<${ClientesLista} ctx=${ctx} />`}
+          ${vista === 'cliente' && html`<${ClienteDetalle} id=${clienteRuta} ctx=${ctx} />`}
+          ${vista === 'proyectos' && html`<${ProyectosPortal} ctx=${ctx} />`}
           ${vista === 'tareas' && html`<${MaestroTareas} ctx=${ctx} />`}
-          ${vista === 'hitos' && html`<${MaestroHitos} ctx=${ctx} />`}
           ${vista === 'riesgos' && html`<${MaestroRiesgos} ctx=${ctx} />`}
           ${vista === 'minutas' && html`<${MaestroMinutas} ctx=${ctx} />`}
           ${vista === 'proyecto' && html`<${DetalleProyecto} id=${proyectoRuta} ctx=${ctx} />`}
@@ -289,14 +346,11 @@ function App() {
         ${arrastrandoAlgo
           ? html`<div class=${'zona-papelera' + (arr?.destino?.tipo === 'papelera' ? ' sobre' : '')} data-drop="papelera">${I('papelera')}<span>Eliminar</span></div>`
           : html`
-            <a href="#/" class="dock-it" aria-current=${vista === 'dia' && persona === yo ? 'page' : null} onClick=${() => setFecha(hoyISO())}>${I('inicio')}<span>Inicio</span></a>
-            <a href="#/pipeline" class="dock-it" aria-current=${vista === 'pipeline' ? 'page' : null} data-tour="pipeline">${I('columnas')}<span>Pipeline</span></a>
-            <a href="#/tablero" class="dock-it" aria-current=${vista === 'tablero' ? 'page' : null}>${I('grafica')}<span>Tablero</span></a>
-            <a href="#/reportes" class="dock-it" aria-current=${vista === 'reportes' || vista === 'reporte' ? 'page' : null}>${I('documento')}<span>Reportes</span></a>
+            ${barra.slice(0, 2).map((m) => html`<${ItemBarra} key=${m.id} m=${m} vista=${vista} ruta=${ruta} alTocar=${m.id === 'inicio' ? () => setFecha(hoyISO()) : null} />`)}
             <span class="rel"><button class="dock-mas" onClick=${() => setMenuCrear((v) => !v)} aria-label="Crear" aria-expanded=${menuCrear} data-tour="mas">${I('mas')}</button>
               ${menuCrear && html`<${MenuCrear} elegir=${(t) => ctx.crear(t, t === 'tarea' ? {} : clienteRuta && db.clientes.some((c) => c.id === clienteRuta) ? { cliente: clienteRuta } : {})} cerrar=${() => setMenuCrear(false)} />`}</span>
-            <a href="#/clientes" class="dock-it" aria-current=${['clientes', 'cliente', 'proyectos', 'proyecto'].includes(vista) ? 'page' : null} data-tour="clientes">${I('clientes')}<span>Clientes</span></a>
-            <a href="#/rh" class="dock-it" aria-current=${vista === 'rh' || persona !== yo ? 'page' : null}>${I('rh')}<span>RH</span></a>`}
+            ${barra.slice(2).map((m) => html`<${ItemBarra} key=${m.id} m=${m} vista=${vista} ruta=${ruta} alTocar=${m.id === 'inicio' ? () => setFecha(hoyISO()) : null} />`)}
+            <a href="#/base" class="dock-it" aria-current=${!barra.some((m) => activoDe(m, vista, ruta)) ? 'page' : null}>${I('menu')}<span>Más</span></a>`}
       </nav>
 
       <${Ayuda} ctx=${ctx} ruta=${ruta} />
@@ -321,7 +375,8 @@ function App() {
       ${asis?.tipo === 'tarea' && html`<${AsistenteTarea} ctx=${ctx} inicial=${asis.inicial} cerrar=${() => setAsis(null)} />`}
       ${asis?.tipo === 'cliente' && html`<${AsistenteCliente} ctx=${ctx} cerrar=${() => setAsis(null)} />`}
       ${asis?.tipo === 'proyecto' && html`<${AsistenteProyecto} ctx=${ctx} inicial=${asis.inicial} cerrar=${() => setAsis(null)} />`}
-      ${minuta && html`<${HojaMinuta} id=${minuta} ctx=${ctx} cerrar=${() => setMinuta(null)} />`}
+      ${minuta && (() => { const mm = db.minutas.find((x) => x.id === minuta); return mm && mm.fuente !== 'notion' && (mm.acuerdos || []).length
+        ? html`<${RevisionMinuta} id=${minuta} ctx=${ctx} cerrar=${() => setMinuta(null)} />` : html`<${HojaMinuta} id=${minuta} ctx=${ctx} cerrar=${() => setMinuta(null)} />`; })()}
       ${rapida && html`<${AltaRapida} pos=${rapida} ctx=${ctx} cerrar=${() => setRapida(null)} />`}
       <div class="toasts" role="status" aria-live="polite">
         ${toasts.map((t) => html`<div class="toast" key=${t.id}><span>${t.texto}</span>${t.accion && html`<button onClick=${() => { t.accion.f(); setToasts((x) => x.filter((y) => y.id !== t.id)); }}>${t.accion.texto}</button>`}</div>`)}
@@ -484,7 +539,7 @@ function MenuEstatus({ menu, cerrar, ctx }) {
     addEventListener('keydown', k);
     return () => removeEventListener('keydown', k);
   }, []);
-  const poner = (e) => { const r = cambiarEstatus(a.id, e, ctx.yo); if (!r.ok) ctx.toast(r.motivo); cerrar(); };
+  const poner = (e) => { ctx.ponerEstatus(a, e); cerrar(); };
   const hoy = hoyISO();
   return html`
     <div class="menu" ref=${ref} role="menu" style=${`left:${menu.x}px;top:${menu.y}px;--c:${cli?.color}`}>
@@ -582,7 +637,6 @@ function Paleta({ db, yo, cerrar, ctx, setTema }) {
     { t: 'Clients (clientes)', ico: 'clientes', f: () => { location.hash = '#/clientes'; } },
     { t: 'Master Proyectos (proyectos)', ico: 'foco', f: () => { location.hash = '#/proyectos'; } },
     { t: 'Master Task Database (tareas del equipo)', ico: 'lista', f: () => { location.hash = '#/tareas'; } },
-    { t: 'Master Milestones (hitos y entregables)', ico: 'mapa', f: () => { location.hash = '#/hitos'; } },
     { t: 'Master Riesgos y Decisiones', ico: 'alerta', f: () => { location.hash = '#/riesgos'; } },
     { t: 'Master Minutas (minutas)', ico: 'nota', f: () => { location.hash = '#/minutas'; } },
     { t: 'Reportes por área (PDF, PowerPoint y Excel)', ico: 'documento', f: () => { location.hash = '#/reportes'; } },
@@ -630,4 +684,16 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   let recargado = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (habia && !recargado) { recargado = true; location.reload(); } });
   addEventListener('load', () => navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {}));
+}
+
+// Tema del Modo programador (Fase P1): acento, color del menú y ancho. Solo toca variables CSS.
+function aplicarTema(t) {
+  const r = document.documentElement.style;
+  const hex = (c, d) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : d);
+  const acento = hex(t.acento, TEMA_BASE.acento), fondo = hex(t.menuFondo, TEMA_BASE.menuFondo);
+  r.setProperty('--naranja', acento);
+  r.setProperty('--marino', fondo);
+  r.setProperty('--marino-2', `color-mix(in srgb, ${fondo} 88%, #fff)`);
+  r.setProperty('--marino-3', `color-mix(in srgb, ${fondo} 78%, #fff)`);
+  r.setProperty('--ml-ancho', Math.min(320, Math.max(200, Number(t.menuAncho) || 236)) + 'px');
 }
