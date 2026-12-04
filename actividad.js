@@ -1,14 +1,16 @@
 // Panel de una actividad: lo esencial arriba, el resto en «Más».
 import { html, useState, useEffect, useRef, useMemo } from 'https://unpkg.com/htm@3.1.1/preact/standalone.module.js';
-import { ESTATUS, REPETICION, MOTIVOS_FECHA, ESFUERZO_HORAS, PRIORIDADES, hoyISO, sumarDias } from './datos.js?v=202612031510';
-import { nuevaVacia, crear, actualizar, validar, archivar, restaurar, vigentes, dependenciaAbierta, personasUnicas, reprogramar, vecesReprogramada, managerDe, opcionesPlan } from './store.js?v=202612031510';
-import { I, Anillo, Avatar, haceCuanto, duracion, fechaCorta, Migas } from './ui.js?v=202612031510';
-import { colaborador } from './nube.js?v=202612031510';
+import { ESTATUS, REPETICION, MOTIVOS_FECHA, ESFUERZO_HORAS, PRIORIDADES, hoyISO, sumarDias } from './datos.js?v=202612041830';
+import { nuevaVacia, crear, actualizar, validar, archivar, restaurar, vigentes, dependenciaAbierta, personasUnicas, reprogramar, vecesReprogramada, managerDe, opcionesPlan, fasesProyecto, medicos, rangoDeFase, fueraDeFase, textoRangoFase, requiereAprobacion } from './store.js?v=202612041830';
+import { I, Anillo, Avatar, haceCuanto, duracion, fechaCorta, Migas } from './ui.js?v=202612041830';
+import { colaborador } from './nube.js?v=202612041830';
+import { LoQueNecesita } from './necesita.js?v=202612041830';
+import { Raci, AvisoAprobacion } from './raci.js?v=202612041830';
 
 const copia = (x) => JSON.parse(JSON.stringify(x));
 const uid = () => Math.random().toString(36).slice(2, 9);
 
-export function CajonActividad({ cajon, yo, db, toast, cerrar, pedirMotivo }) {
+export function CajonActividad({ cajon, yo, db, toast, cerrar, pedirMotivo, abrir }) {
   const original = useMemo(() => {
     if (cajon.id) return copia(db.actividades.find((a) => a.id === cajon.id));
     return { ...nuevaVacia(yo), proyecto: 'g-interno', cliente: 'interno', esfuerzo: 'S', ...(cajon.nuevo || {}) };
@@ -39,12 +41,46 @@ export function CajonActividad({ cajon, yo, db, toast, cerrar, pedirMotivo }) {
 
   const cliente = db.clientes.find((c) => c.id === b.cliente);
   const proyectos = db.proyectos.filter((p) => p.cliente === b.cliente);
-  const posiblesDep = vigentes().filter((a) => a.id !== b.id && a.estatus !== 'hecho' && (!b.id || a.dependeDe !== b.id));
-  const depAbierta = b.dependeDe ? dependenciaAbierta(b) : null;
+  const depAbierta = dependenciaAbierta(b);
   const responsable = db.personas.find((p) => p.id === b.responsable);
+  const rangoF = rangoDeFase(b.proyecto, b.fasePlan);
+  const fueraF = fueraDeFase(b);
+
+  // A cargo (2 dic; arriba desde el 3 dic): toca a una persona para agregarla o quitarla; la primera (★) es la principal.
+  const aCargo = (() => { // A cargo (2 dic): una sola fila. Toca a una persona para agregarla o quitarla; la primera es la principal (Responsable en Notion).
+          const gente = personasUnicas(yo);
+          // Las cuentas espejo no salen en la lista: se conservan tal cual y nunca quedan como principal.
+          const todos = [b.responsable, ...b.colaboradores].filter(Boolean);
+          const asignados = todos.filter((id) => gente.some((p) => p.id === id));
+          const ocultos = todos.filter((id) => !asignados.includes(id));
+          const poner = (lista) => { set('responsable', lista[0] || null); set('colaboradores', [...lista.slice(1), ...ocultos]); };
+          const alternar = (id) => {
+            if (!asignados.includes(id)) return poner([...asignados, id]);
+            if (asignados.length === 1) return setErrores((e) => ({ ...e, responsable: 'La tarea necesita al menos una persona a cargo.' }));
+            poner(asignados.filter((x) => x !== id));
+          };
+          const principal = (id, e) => { e.stopPropagation(); poner([id, ...asignados.filter((x) => x !== id)]); };
+          const orden = [...gente.filter((p) => asignados.includes(p.id)).sort((a, b) => asignados.indexOf(a.id) - asignados.indexOf(b.id)), ...gente.filter((p) => !asignados.includes(p.id))];
+          return html`<div class="fila-ico arriba ac-arriba" title="Responsable y colaboradores">
+            ${I('equipo')}
+            <div class="ac-caja">
+              <p class="ac-ayuda">Responsable <small>· ★ = principal · toca para agregar o quitar colaboradores</small></p>
+              <div class="ac-chips">${orden.map((p) => { const dentro = asignados.includes(p.id), esP = asignados[0] === p.id;
+                return html`<button key=${p.id} class=${'per-op ac-op' + (esP ? ' ac-prin' : '')} aria-pressed=${dentro} onClick=${() => alternar(p.id)}
+                  title=${dentro ? (esP ? `${p.corto} es la persona principal. Toca para quitarla.` : `Toca para quitar a ${p.corto}`) : `Toca para agregar a ${p.corto}`}>
+                  <${Avatar} p=${p} />${p.corto}
+                  ${dentro && (esP ? html`<span class="ac-estrella" aria-label="principal">★</span>`
+                    : html`<span class="ac-estrella apagada" role="button" tabindex="0" title=${`Poner a ${p.corto} como principal`} onClick=${(e) => principal(p.id, e)} onKeyDown=${(e) => e.key === 'Enter' && principal(p.id, e)}>☆</span>`)}
+                  ${dentro && html`<span class="ac-x" aria-hidden="true">×</span>`}</button>`; })}</div>
+              ${errores.responsable && html`<p class="ac-error">${errores.responsable}</p>`}
+            </div></div>`; })();
 
   function guardar() {
-    const e = validar(b);
+    // Una tarea sin tamaño (las de alta rápida antes del 3 dic) se guarda como chica en vez de bloquearse.
+    if (!b.esfuerzo) b.esfuerzo = 'S';
+    // Un paso escrito sin dar Enter también se guarda.
+    if (nuevoCheck.trim()) { b.checklist = [...b.checklist, { id: uid(), texto: nuevoCheck.trim(), hecho: false }]; setNuevoCheck(''); }
+    const e = validar(b, esNueva ? null : original);
     if (!esNueva && !b.responsable) delete e.responsable; // una tarea «Por asignar» se puede editar sin asignarla todavía
     if (depAbierta && (b.estatus === 'en_curso' || b.estatus === 'hecho') && b.estatus !== original.estatus) e.estatus = `Espera a «${depAbierta.titulo}»`;
     // Spec: On Hold siempre con motivo. Tarea nueva siempre con proyecto, salvo si es Personal.
@@ -52,7 +88,7 @@ export function CajonActividad({ cajon, yo, db, toast, cerrar, pedirMotivo }) {
     const personal = db.clientes.find((c) => c.id === b.cliente)?.privado || b.cliente === 'personal';
     if (esNueva && !personal && (!b.proyecto || String(b.proyecto).startsWith('g-'))) { e.proyecto = 'Elige el proyecto (o márcala como Personal).'; }
     setErrores(e);
-    if (Object.values(e).some(Boolean)) { if (e.proyecto || e.esfuerzo || e.repeticion) setMas(true); return; }
+    if (Object.values(e).some(Boolean)) { if (e.proyecto || e.esfuerzo || e.repeticion) setMas(true); toast('No se guardó: ' + Object.values(e).find(Boolean)); return; }
     if (esNueva) {
       const a = crear(b, yo);
       toast(a.responsable === yo ? 'Listo' : `Asignada a ${responsable?.corto}`);
@@ -69,7 +105,9 @@ export function CajonActividad({ cajon, yo, db, toast, cerrar, pedirMotivo }) {
       toast(r.pendiente ? 'Enviado a aprobación de tu manager' : 'Guardado'); cerrar();
     });
     if (cambios.fecha) return pedirMotivo((m) => { actualizar(b.id, cambios, yo, m); toast('Guardado'); cerrar(); });
-    actualizar(b.id, cambios, yo); toast('Guardado'); cerrar();
+    const aAprobar = cambios.estatus === 'hecho' && requiereAprobacion(b, yo);
+    actualizar(b.id, cambios, yo);
+    toast(aAprobar ? `Enviada a aprobación de ${db.personas.find((p) => p.id === b.aprobador)?.corto || 'quien aprueba'}` : 'Guardado'); cerrar();
   }
 
   const dias = [0, 1, 2, 3, 4].map((n) => sumarDias(hoy, n));
@@ -92,9 +130,21 @@ export function CajonActividad({ cajon, yo, db, toast, cerrar, pedirMotivo }) {
         <button class="icon-btn" onClick=${intentarCerrar} aria-label="Cerrar">${I('x')}</button>
       </div>
 
+      <div class="cajon-tit">
+        <label class="ct-nombre" title="Toca para cambiar el nombre">
+          <textarea ref=${titulo} class=${'titulo-campo' + (errores.titulo ? ' error' : '')} rows="2" placeholder="Nueva actividad" value=${b.titulo}
+            onInput=${(e) => set('titulo', e.target.value)} aria-label="Nombre de la tarea"></textarea>
+          <span class="ct-lapiz" aria-hidden="true">${I('editar')}</span></label>
+        ${aCargo}
+        <${Raci} b=${b} set=${set} db=${db} yo=${yo} />
+        <div class="cajon-resumen">
+          <span class="cr-dato">${I('semana')}${b.sinFecha ? 'Sin fecha' : fechaCorta(b.fecha)}</span>
+          ${b.fasePlan && html`<span class="cr-dato">${I('columnas')}${b.fasePlan}</span>`}
+        </div>
+      </div>
+
       <div class="cajon-cuerpo">
-        <textarea ref=${titulo} class=${'titulo-campo' + (errores.titulo ? ' error' : '')} rows="2" placeholder="Nueva actividad" value=${b.titulo}
-          onInput=${(e) => set('titulo', e.target.value)} aria-label="Título"></textarea>
+        ${!esNueva && html`<${AvisoAprobacion} a=${original} db=${db} yo=${yo} toast=${toast} cerrar=${cerrar} />`}
 
         <div class="estatus-fila" role="radiogroup" aria-label="Estatus">
           ${ESTATUS.map((s) => html`<button key=${s.id} role="radio" aria-checked=${b.estatus === s.id} title=${s.nombre}
@@ -102,22 +152,16 @@ export function CajonActividad({ cajon, yo, db, toast, cerrar, pedirMotivo }) {
         </div>
         ${(errores.estatus || depAbierta) && html`<div class="aviso-dep">${I('cadena')}<span>${errores.estatus || depAbierta.titulo}</span></div>`}
         ${b.estatus === 'bloqueado' && html`<label class="campo motivo-espera"><span>¿Por qué queda en espera?</span><input class="control" value=${b.motivo || ''} placeholder="Ej. esperando CRC, esperando datos" onInput=${(e) => set('motivo', e.target.value)} /></label>`}
-        ${!esNueva && html`<${DetalleTarea} a=${original} b=${b} set=${set} db=${db} />`}
         ${!esNueva && original.fecha && vecesReprogramada(original) >= 1 && managerDe(original.responsable) && html`<p class="aviso-repro">${I('alerta')}Ya se reprogramó ${vecesReprogramada(original)} ${vecesReprogramada(original) === 1 ? 'vez' : 'veces'}: si cambias la fecha, queda pendiente hasta que la apruebe el manager.</p>`}
-
-        <div class="fila-ico" title="Cliente">
-          ${I('clientes')}
-          <div class="chips-scroll">${db.clientes.filter((c) => !c.privado || b.responsable === yo).map((c) => html`<button key=${c.id} class="cli-op" style=${`--c:${c.color}`} aria-pressed=${b.cliente === c.id}
-            onClick=${() => { setB((x) => ({ ...x, cliente: c.id, proyecto: db.proyectos.some((p) => p.id === x.proyecto && p.cliente === c.id) ? x.proyecto : 'g-' + c.id })); }}><i></i>${c.nombre}</button>`)}</div>
-        </div>
 
         <div class="fila-ico" title="Fecha">
           ${I('semana')}
           <div class="chips-scroll">
             ${dias.map((f) => html`<button key=${f} class="chip-op" aria-pressed=${b.fecha === f} onClick=${() => set('fecha', f)}>${etiquetaDia(f)}</button>`)}
-            <input type="date" class="control fecha-mini" value=${b.fecha} onInput=${(e) => set('fecha', e.target.value)} aria-label="Otra fecha de compromiso" />
+            <input type="date" class="control fecha-mini" value=${b.fecha} min=${rangoF?.inicio || ''} max=${rangoF?.fin || ''} onInput=${(e) => set('fecha', e.target.value)} aria-label="Otra fecha de compromiso" />
           </div>
         </div>
+        ${rangoF && html`<p class=${'fase-rango' + (fueraF ? ' fuera' : '')}>${I(fueraF ? 'alerta' : 'semana')}${fueraF || `Fase «${b.fasePlan}»: ${textoRangoFase(rangoF)}`}</p>`}
 
         <div class="fila-ico fc-cierre" title="Fecha de cierre (en Notion: Fecha Entrega REAL)">
           ${I('bandera')}
@@ -150,37 +194,26 @@ export function CajonActividad({ cajon, yo, db, toast, cerrar, pedirMotivo }) {
           return html`<div class="fila-ico" title="Plan del proyecto">
             ${I('columnas')}
             <div class="duo plan-duo">
-              <label class="campo-mini"><span>Fase</span><select class="control" value=${b.fasePlan || ''} onChange=${(e) => set('fasePlan', e.target.value || null)}><option value="">Sin fase</option>${op.fases.map((f) => html`<option key=${f} value=${f}>${f}</option>`)}</select></label>
+              <label class="campo-mini"><span>Fase</span><select class="control" value=${b.fasePlan || ''} onChange=${(e) => set('fasePlan', e.target.value || null)}><option value="">Sin fase</option>${(() => { const l = fasesProyecto(b.proyecto).map((f) => f.nombre); return b.fasePlan && !l.includes(b.fasePlan) ? [...l, b.fasePlan] : l; })().map((f) => html`<option key=${f} value=${f}>${f}</option>`)}</select></label>
               <label class="campo-mini"><span>Frente</span><select class="control" value=${b.frente || ''} onChange=${(e) => set('frente', e.target.value || null)}><option value="">Sin frente</option>${op.frentes.map((f) => html`<option key=${f} value=${f}>${f}</option>`)}</select></label>
             </div></div>`; })()}
 
-        ${(() => { // A cargo (2 dic): una sola fila. Toca a una persona para agregarla o quitarla; la primera es la principal (Responsable en Notion).
-          const gente = personasUnicas(yo);
-          // Las cuentas espejo no salen en la lista: se conservan tal cual y nunca quedan como principal.
-          const todos = [b.responsable, ...b.colaboradores].filter(Boolean);
-          const asignados = todos.filter((id) => gente.some((p) => p.id === id));
-          const ocultos = todos.filter((id) => !asignados.includes(id));
-          const poner = (lista) => { set('responsable', lista[0] || null); set('colaboradores', [...lista.slice(1), ...ocultos]); };
-          const alternar = (id) => {
-            if (!asignados.includes(id)) return poner([...asignados, id]);
-            if (asignados.length === 1) return setErrores((e) => ({ ...e, responsable: 'La tarea necesita al menos una persona a cargo.' }));
-            poner(asignados.filter((x) => x !== id));
-          };
-          const principal = (id, e) => { e.stopPropagation(); poner([id, ...asignados.filter((x) => x !== id)]); };
-          const orden = [...gente.filter((p) => asignados.includes(p.id)).sort((a, b) => asignados.indexOf(a.id) - asignados.indexOf(b.id)), ...gente.filter((p) => !asignados.includes(p.id))];
-          return html`<div class="fila-ico arriba" title="A cargo">
-            ${I('equipo')}
-            <div class="ac-caja">
-              <p class="ac-ayuda">A cargo <small>· toca para agregar o quitar · ★ = principal</small></p>
-              <div class="ac-chips">${orden.map((p) => { const dentro = asignados.includes(p.id), esP = asignados[0] === p.id;
-                return html`<button key=${p.id} class=${'per-op ac-op' + (esP ? ' ac-prin' : '')} aria-pressed=${dentro} onClick=${() => alternar(p.id)}
-                  title=${dentro ? (esP ? `${p.corto} es la persona principal. Toca para quitarla.` : `Toca para quitar a ${p.corto}`) : `Toca para agregar a ${p.corto}`}>
-                  <${Avatar} p=${p} />${p.corto}
-                  ${dentro && (esP ? html`<span class="ac-estrella" aria-label="principal">★</span>`
-                    : html`<span class="ac-estrella apagada" role="button" tabindex="0" title=${`Poner a ${p.corto} como principal`} onClick=${(e) => principal(p.id, e)} onKeyDown=${(e) => e.key === 'Enter' && principal(p.id, e)}>☆</span>`)}
-                  ${dentro && html`<span class="ac-x" aria-hidden="true">×</span>`}</button>`; })}</div>
-              ${errores.responsable && html`<p class="ac-error">${errores.responsable}</p>`}
-            </div></div>`; })()}
+        ${medicos().length > 0 && html`<div class="fila-ico" title="Médico">
+          ${I('salud')}
+          <div class="ac-caja"><p class="ac-ayuda">Médico <small>· solo ve esta tarea en su cuenta</small></p>
+            <div class="ac-chips">${medicos().map((m) => { const dentro = (b.medicos || []).includes(m.id);
+              return html`<button key=${m.id} class="per-op ac-op" aria-pressed=${dentro} onClick=${() => set('medicos', dentro ? (b.medicos || []).filter((x) => x !== m.id) : [...(b.medicos || []), m.id])}>
+                <${Avatar} p=${m} />${m.corto}${dentro && html`<span class="ac-x" aria-hidden="true">×</span>`}${dentro && b.medicoListo?.[m.id] ? html`<small class="tenue"> · listo</small>` : null}</button>`; })}</div></div>
+        </div>`}
+
+
+        <div class="fila-ico" title="Cliente">
+          ${I('clientes')}
+          <div class="chips-scroll">${db.clientes.filter((c) => !c.privado || b.responsable === yo).map((c) => html`<button key=${c.id} class="cli-op" style=${`--c:${c.color}`} aria-pressed=${b.cliente === c.id}
+            onClick=${() => { setB((x) => ({ ...x, cliente: c.id, proyecto: db.proyectos.some((p) => p.id === x.proyecto && p.cliente === c.id) ? x.proyecto : 'g-' + c.id })); }}><i></i>${c.nombre}</button>`)}</div>
+        </div>
+
+        <${LoQueNecesita} b=${b} set=${set} db=${db} yo=${yo} abrir=${abrir} />
 
         <div class="fila-ico arriba" title="Pasos">
           ${I('lista')}
@@ -208,10 +241,6 @@ export function CajonActividad({ cajon, yo, db, toast, cerrar, pedirMotivo }) {
               <select class="control" value=${b.repeticion.tipo} onChange=${(e) => set('repeticion', { ...b.repeticion, tipo: e.target.value })}>${REPETICION.map((r) => html`<option key=${r.id} value=${r.id}>${r.nombre}</option>`)}</select>
               ${b.repeticion.tipo === 'cada_n' && html`<input type="number" min="1" class="control" value=${b.repeticion.cada} onInput=${(e) => set('repeticion', { ...b.repeticion, cada: +e.target.value })} aria-label="Días" />`}
             </div></label>
-          <label class="campo"><span>Espera a</span>
-            <select class="control" value=${b.dependeDe || ''} onChange=${(e) => set('dependeDe', e.target.value || null)}>
-              <option value="">—</option>${posiblesDep.map((a) => html`<option key=${a.id} value=${a.id}>${a.titulo}</option>`)}
-            </select></label>
           <div class="campo"><span>Enlaces</span>
             <div><ul class="enlaces">${b.enlaces.map((l) => html`<li key=${l.id}>${I('enlace')}<a href=${l.url} target="_blank" rel="noopener">${l.titulo}</a><button class="quitar" style="opacity:1" onClick=${() => set('enlaces', b.enlaces.filter((x) => x.id !== l.id))} aria-label="Quitar">${I('x')}</button></li>`)}</ul>
             <input class="control sutil" placeholder="+ Pega un enlace de Drive" value=${nuevoEnlace} onInput=${(e) => setNuevoEnlace(e.target.value)}
@@ -222,6 +251,8 @@ export function CajonActividad({ cajon, yo, db, toast, cerrar, pedirMotivo }) {
             return html`<li key=${i}><b>${p?.corto || '—'}</b> ${h.que}${h.motivo && html`<span class="motivo">${h.motivo}</span>`}<span class="cuando">${haceCuanto(h.cuando)}</span></li>`;
           })}</ul></div>`}
         </div>`}
+
+        ${!esNueva && html`<div class="cajon-final"><${DetalleTarea} a=${original} b=${b} set=${set} db=${db} /></div>`}
       </div>
 
       <div class="cajon-pie">

@@ -1,7 +1,7 @@
 // Capa de datos. En la fase 1 todo vive en el navegador (localStorage) con datos ficticios.
 // Cuando haya acceso a Supabase, se reemplaza este archivo por llamadas a tablas con RLS
 // manteniendo las mismas funciones públicas.
-import { semilla, hoyISO, sumarDias, sumarDiasHabiles, ESTATUS, LAYOUT_INICIAL, VERSION_DATOS, fichaCliente, minutasEjemplo } from './datos.js?v=202612031510';
+import { semilla, hoyISO, sumarDias, sumarDiasHabiles, ESTATUS, LAYOUT_INICIAL, VERSION_DATOS, fichaCliente, minutasEjemplo } from './datos.js?v=202612041830';
 
 const CLAVE = 'ssam-equipo-datos';
 const CLAVE_V4 = 'ssam-equipo-v4';
@@ -38,7 +38,7 @@ function migrar(e) {
 function reparar(e) {
   const base = semilla();
   ['personas', 'clientes', 'proyectos', 'actividades', 'avisos', 'correos', 'minutas', 'eventos'].forEach((k) => { if (!Array.isArray(e[k])) e[k] = base[k]; });
-  ['hitos', 'riesgos', 'areas', 'documentos', 'reportes', 'objetivos', 'equipo'].forEach((k) => { if (!Array.isArray(e[k])) e[k] = []; });
+  ['hitos', 'riesgos', 'areas', 'documentos', 'reportes', 'objetivos', 'equipo', 'medicos'].forEach((k) => { if (!Array.isArray(e[k])) e[k] = []; });
   ['personal', 'layouts', 'prefs'].forEach((k) => { if (!e[k] || typeof e[k] !== 'object') e[k] = {}; });
   if (!e.chat || !Array.isArray(e.chat.mensajes)) e.chat = base.chat;
   if (!e.personas.length) e.personas = base.personas;
@@ -47,7 +47,7 @@ function reparar(e) {
   const personas = new Set(e.personas.map((p) => p.id));
   e.actividades = e.actividades.filter((a) => a && a.id && typeof a.titulo === 'string').map((a) => ({
     colaboradores: [], checklist: [], enlaces: [], notas: '', historial: [], repeticion: { tipo: 'no', cada: 7 }, esfuerzo: 'S', estatus: 'pendiente', ...a,
-    cliente: clientes.has(a.cliente) ? a.cliente : 'interno',
+    cliente: !e.clientes.length || clientes.has(a.cliente) ? a.cliente : 'interno', // la cuenta de médico no recibe clientes: no se toca
     responsable: !a.responsable ? null : personas.has(a.responsable) ? a.responsable : e.personas[0].id, // sin nadie = «Por asignar» (3 dic)
     fecha: /^\d{4}-\d{2}-\d{2}$/.test(a.fecha || '') ? a.fecha : hoyISO(),
   }));
@@ -135,10 +135,77 @@ export function mismaPersona(a, b) {
   return (pa?.espejoDe && pa.espejoDe === b) || (pb?.espejoDe && pb.espejoDe === a) || false;
 }
 export function participa(a, uId) { return a.responsable === uId || a.colaboradores.includes(uId); }
-export function dependenciaAbierta(a) {
-  if (!a.dependeDe) return null;
-  const d = act(a.dependeDe);
-  return d && !d.archivada && d.estatus !== 'hecho' ? d : null;
+// ---------- Lo que necesita una tarea (3 dic): tareas ligadas e insumos ----------
+// dependencias: [idTarea] (antes «dependeDe», una sola). insumos: [{ id, texto, de, externo, pidio, cuando, recibido }].
+export function dependenciasDe(a) {
+  const l = Array.isArray(a?.dependencias) ? a.dependencias : [];
+  return [...new Set([...l, ...(a?.dependeDe ? [a.dependeDe] : [])])].filter((x) => x && x !== a.id);
+}
+export function dependenciasAbiertas(a) {
+  return dependenciasDe(a).map(act).filter((d) => d && !d.archivada && !d.borrado && d.estatus !== 'hecho');
+}
+export function dependenciaAbierta(a) { return dependenciasAbiertas(a)[0] || null; }
+// Tareas abiertas que esperan a esta.
+export function detieneA(id) {
+  return estado.actividades.filter((x) => !x.archivada && !x.borrado && x.estatus !== 'hecho' && dependenciasDe(x).includes(id));
+}
+// ¿Ligar «id» a «dep» haría un círculo (dep ya espera, directa o indirectamente, a id)?
+export function creariaCiclo(id, dep) {
+  if (!id || !dep) return false;
+  if (id === dep) return true;
+  const vistos = new Set(); const pila = [dep];
+  while (pila.length) {
+    const x = pila.pop(); if (x === id) return true;
+    if (vistos.has(x)) continue; vistos.add(x);
+    const t = act(x); if (t) pila.push(...dependenciasDe(t));
+  }
+  return false;
+}
+// ---------- RACI (4 dic): A aprueba (una persona), C consultados, I informados ----------
+// Con Aprobador, la tarea no se termina sola: pasa a «En revisión» hasta que el Aprobador la aprueba.
+export const requiereAprobacion = (a, uId) => !!a?.aprobador && a.aprobador !== uId && a.aprobacion?.estado !== 'aprobada';
+export const esperaAprobacion = (a) => !!a?.aprobador && a.estatus === 'esperando' && a.aprobacion?.estado === 'pendiente';
+export function porAprobar(uId) {
+  return estado.actividades.filter((x) => !x.archivada && !x.borrado && x.aprobador === uId && esperaAprobacion(x));
+}
+export function aprobarTarea(id, uId, comentario) {
+  const a = act(id); if (!a) return { ok: false, motivo: 'No encontré la tarea.' };
+  if (a.aprobador !== uId && !esAdmin(uId)) return { ok: false, motivo: 'Solo el Aprobador la aprueba.' };
+  a.aprobacion = { estado: 'aprobada', por: uId, cuando: ahora(), comentario: comentario || null };
+  log(a, uId, 'la aprobó', comentario);
+  if (a.responsable && a.responsable !== uId) avisar(a.responsable, `${persona(uId)?.corto} aprobó «${a.titulo}». Quedó terminada.`, a.id, 'aprobacion');
+  actualizar(id, { estatus: 'hecho' }, uId);
+  return { ok: true };
+}
+export function regresarTarea(id, uId, comentario) {
+  const a = act(id); if (!a) return { ok: false, motivo: 'No encontré la tarea.' };
+  if (a.aprobador !== uId && !esAdmin(uId)) return { ok: false, motivo: 'Solo el Aprobador la regresa.' };
+  if (!(comentario || '').trim()) return { ok: false, motivo: 'Escribe qué falta para aprobarla.' };
+  a.aprobacion = { estado: 'regresada', por: uId, cuando: ahora(), comentario: comentario.trim() };
+  log(a, uId, 'la regresó sin aprobar', comentario.trim());
+  if (a.responsable && a.responsable !== uId) avisar(a.responsable, `${persona(uId)?.corto} regresó «${a.titulo}»: ${comentario.trim()}`, a.id, 'aprobacion');
+  actualizar(id, { estatus: 'en_curso' }, uId);
+  return { ok: true };
+}
+function avisarRaci(a, antes, uId) {
+  const nuevos = (campo) => (a[campo] || []).filter((p) => !(antes?.[campo] || []).includes(p));
+  if (a.aprobador && a.aprobador !== antes?.aprobador) {
+    log(a, uId, `puso a ${persona(a.aprobador)?.corto} como Aprobador`);
+    if (a.aprobador !== uId) avisar(a.aprobador, `${persona(uId)?.corto} te puso como Aprobador de «${a.titulo}». Te llegará cuando esté lista para aprobar.`, a.id, 'raci');
+  }
+  nuevos('consultados').forEach((p) => { if (p !== uId) avisar(p, `Te van a consultar en «${a.titulo}» (${persona(uId)?.corto} te puso en Consultados).`, a.id, 'raci'); });
+  if (a.raciValidado && !antes?.raciValidado) log(a, uId, 'validó el RACI');
+}
+
+export const insumosPendientes = (a) => (a?.insumos || []).filter((n) => !n.recibido);
+// Lo que otros esperan de mí: tareas suyas detenidas por las mías e insumos que me piden.
+export function teEsperan(uId) {
+  const mias = new Set(estado.actividades.filter((x) => !x.archivada && !x.borrado && x.estatus !== 'hecho' && x.responsable === uId).map((x) => x.id));
+  const tareas = estado.actividades.filter((x) => !x.archivada && !x.borrado && x.estatus !== 'hecho' && x.responsable !== uId)
+    .map((x) => ({ a: x, por: dependenciasDe(x).filter((d) => mias.has(d)).map(act) })).filter((x) => x.por.length);
+  const insumos = estado.actividades.filter((x) => !x.archivada && !x.borrado && x.estatus !== 'hecho')
+    .flatMap((x) => insumosPendientes(x).filter((n) => n.de === uId).map((n) => ({ a: x, n })));
+  return { tareas, insumos };
 }
 export function estatusVisible(a) {
   if (a.estatus !== 'hecho' && dependenciaAbierta(a)) return 'bloqueado';
@@ -155,7 +222,28 @@ export function vigentes() {
 }
 
 // ---------- Validación ----------
-export function validar(a) {
+// ---------- Fechas por fase (3 dic) ----------
+// Si la fase de la tarea tiene fechas (Organizar fases), la fecha límite debe caer dentro de ellas.
+const fmtDiaFase = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' });
+const diaFase = (d) => fmtDiaFase.format(new Date(d + 'T12:00:00')).replace(/\./g, '');
+export function rangoDeFase(pid, nombre) {
+  if (!pid || !nombre) return null;
+  const f = fasesProyecto(pid).find((x) => x.nombre === nombre);
+  return f && (f.inicio || f.fin) ? { inicio: f.inicio || null, fin: f.fin || null } : null;
+}
+export function textoRangoFase(r) { return r ? `${r.inicio ? diaFase(r.inicio) : '…'} – ${r.fin ? diaFase(r.fin) : '…'}` : ''; }
+// Devuelve el motivo si la fecha queda fuera de su fase; null si está bien (o no hay fechas que revisar).
+export function fueraDeFase(a) {
+  if (!a?.fecha || a.sinFecha || !a.fasePlan) return null;
+  const r = rangoDeFase(a.proyecto, a.fasePlan); if (!r) return null;
+  if (r.inicio && a.fecha < r.inicio) return `La fase «${a.fasePlan}» empieza el ${diaFase(r.inicio)}; pon una fecha dentro de ${textoRangoFase(r)} o cambia la fase.`;
+  if (r.fin && a.fecha > r.fin) return `La fase «${a.fasePlan}» termina el ${diaFase(r.fin)}; pon una fecha dentro de ${textoRangoFase(r)} o cambia la fase.`;
+  return null;
+}
+
+// antes: la tarea como estaba guardada. La regla de la fase solo se revisa si cambió la fecha o la fase
+// (o si es nueva), para no trabar cambios menores en tareas que ya venían fuera de rango.
+export function validar(a, antes) {
   const e = {};
   if (!a.titulo || !a.titulo.trim()) e.titulo = 'Escribe un título.';
   if (!a.responsable) e.responsable = 'Elige quién la hace.';
@@ -166,6 +254,10 @@ export function validar(a) {
   if (a.bloque && !a.bloque.inicio) e.bloque = 'Pon la hora de inicio o quita el bloque.';
   if (a.repeticion?.tipo === 'cada_n' && !(a.repeticion.cada >= 1)) e.repeticion = 'Indica cada cuántos días.';
   if (a.dependeDe && a.dependeDe === a.id) e.dependeDe = 'No puede depender de sí misma.';
+  const ciclo = a.id && dependenciasDe(a).map(act).find((d) => d && creariaCiclo(a.id, d.id));
+  if (ciclo) e.dependeDe = `«${ciclo.titulo}» ya espera a esta tarea; no pueden esperarse entre sí.`;
+  if (!e.fecha && a.estatus === 'hecho' && antes?.estatus !== 'hecho' && antes?.sinFecha && a.fecha === antes.fecha) e.fecha = 'Ponle fecha antes de terminarla.';
+  if (!e.fecha && (!antes || antes.fecha !== a.fecha || antes.fasePlan !== a.fasePlan || !!antes.sinFecha !== !!a.sinFecha)) { const f = fueraDeFase(a); if (f) e.fecha = f; }
   return e;
 }
 
@@ -179,10 +271,14 @@ export function nuevaVacia(uId, extra = {}) {
 }
 
 export function crear(borrador, uId) {
-  const a = { ...borrador, id: uid('a'), creada: ahora(), archivada: null, cerrada: null, fechaOriginal: borrador.fecha, historial: [] };
+  const { acuerdo: kid, ...resto } = borrador; // «acuerdo» solo liga la tarea con su minuta; no se guarda en la tarea
+  const a = { ...resto, id: uid('a'), creada: ahora(), archivada: null, cerrada: null, fechaOriginal: borrador.fecha, historial: [] };
+  if (kid && a.minuta) ligarAcuerdo(a.minuta, kid, a.id, uId);
   log(a, uId, 'creó la actividad');
   if (a.responsable !== uId) avisar(a.responsable, `${persona(uId)?.corto} te asignó «${a.titulo}».`, a.id, 'asignacion');
   avisarEtiquetas(a, null, uId);
+  if (a.insumos?.length) avisarInsumos(a, [], uId);
+  if (a.aprobador || a.consultados?.length) avisarRaci(a, null, uId);
   estado.actividades = [...estado.actividades, a];
   guardar();
   return a;
@@ -191,6 +287,13 @@ export function crear(borrador, uId) {
 // Guarda cambios de edición. Si cambia la fecha límite, exige motivo (se valida en la interfaz).
 export function actualizar(id, cambios, uId, motivoFecha) {
   const a = act(id); if (!a) return;
+  // RACI: con Aprobador, «Terminada» pasa a «En revisión» y espera su aprobación.
+  if (cambios.estatus === 'hecho' && a.estatus !== 'hecho' && requiereAprobacion({ ...a, ...cambios }, uId)) {
+    cambios = { ...cambios, estatus: 'esperando', aprobacion: { estado: 'pendiente', pidio: uId, cuando: ahora() } };
+    const ap = cambios.aprobador !== undefined ? cambios.aprobador : a.aprobador;
+    avisar(ap, `${persona(uId)?.corto} terminó «${a.titulo}» y espera tu aprobación.`, a.id, 'aprobacion');
+    log(a, uId, `la mandó a aprobación de ${persona(ap)?.corto}`);
+  }
   const antes = { ...a };
   Object.assign(a, cambios);
   if (cambios.fecha && a.sinFecha) delete a.sinFecha; // ya tiene fecha compromiso
@@ -207,9 +310,41 @@ export function actualizar(id, cambios, uId, motivoFecha) {
   if (cambios.frente !== undefined && cambios.frente !== antes.frente) log(a, uId, cambios.frente ? `la movió al frente «${cambios.frente}»` : 'le quitó el frente');
   if (cambios.prioridad !== undefined && cambios.prioridad !== antes.prioridad) log(a, uId, cambios.prioridad ? `puso prioridad ${cambios.prioridad}` : 'quitó la prioridad');
   if (cambios.colaboradores || cambios.notas !== undefined) avisarEtiquetas(a, antes, uId);
+  if (cambios.dependencias) {
+    const ya = new Set(dependenciasDe(antes)); const ahoraL = dependenciasDe(a);
+    ahoraL.filter((d) => !ya.has(d)).forEach((d) => log(a, uId, `la ligó a «${act(d)?.titulo || d}» (espera a que termine)`));
+    [...ya].filter((d) => !ahoraL.includes(d)).forEach((d) => log(a, uId, `ya no espera a «${act(d)?.titulo || d}»`));
+    a.dependeDe = null; // todo vive en «dependencias»
+  }
+  if (cambios.insumos) avisarInsumos(a, antes.insumos || [], uId);
+  if (cambios.aprobador !== undefined || cambios.consultados || cambios.raciValidado !== undefined) avisarRaci(a, antes, uId);
   if (cambios.estatus && cambios.estatus !== antes.estatus) aplicarEstatus(a, antes.estatus, cambios.estatus, uId);
   estado.actividades = [...estado.actividades];
   guardar();
+}
+
+function avisarInsumos(a, antes, uId) {
+  const previo = new Map(antes.map((n) => [n.id, n]));
+  for (const n of a.insumos || []) {
+    const p = previo.get(n.id);
+    if (!p) {
+      log(a, uId, `pidió «${n.texto}»${n.de ? ` a ${persona(n.de)?.corto}` : n.externo ? ` a ${n.externo}` : ''}`);
+      if (n.de && n.de !== uId) avisar(n.de, `${persona(uId)?.corto} necesita de ti: «${n.texto}» para «${a.titulo}».`, a.id, 'insumo');
+    } else if (n.recibido && !p.recibido) {
+      log(a, uId, `marcó como recibido «${n.texto}»`);
+      if (n.pidio && n.pidio !== uId) avisar(n.pidio, `${persona(uId)?.corto} marcó como recibido «${n.texto}» en «${a.titulo}».`, a.id, 'insumo');
+    }
+  }
+  for (const p of antes) if (!(a.insumos || []).some((n) => n.id === p.id)) log(a, uId, `quitó «${p.texto}» de lo que necesita`);
+}
+// Al terminar una tarea, quien la esperaba se entera (y sabe si todavía espera otras).
+function avisarDesbloqueo(a, uId) {
+  for (const x of detieneA(a.id)) {
+    const faltan = dependenciasAbiertas(x).filter((d) => d.id !== a.id);
+    const texto = faltan.length ? `«${a.titulo}» terminó; «${x.titulo}» todavía espera ${faltan.length === 1 ? `a «${faltan[0].titulo}»` : `${faltan.length} tareas`}.` : `Ya puedes empezar «${x.titulo}»: «${a.titulo}» terminó.`;
+    log(x, uId, `«${a.titulo}» terminó`);
+    if (x.responsable && x.responsable !== uId) avisar(x.responsable, texto, x.id, 'desbloqueo');
+  }
 }
 
 function aplicarEstatus(a, de, a_, uId) {
@@ -219,7 +354,10 @@ function aplicarEstatus(a, de, a_, uId) {
     if (!a.entregaReal) { a.entregaReal = hoyISO(); a.cierreAuto = true; } // «Fecha Entrega REAL» de Notion; se puede elegir en la tarea
     if (a.asignadaPor && a.asignadaPor !== uId) avisar(a.asignadaPor, `${persona(uId)?.corto} cerró «${a.titulo}».`, a.id, 'cierre');
     if (a.repeticion && a.repeticion.tipo !== 'no') crearSiguiente(a, uId);
+    avisarDesbloqueo(a, uId);
+    (a.informados || []).forEach((p) => { if (p !== uId) avisar(p, `Para tu información: «${a.titulo}» se terminó.`, a.id, 'raci'); });
   } else if (de === 'hecho') {
+    if (a.aprobacion) a.aprobacion = null; // si se reabre, la siguiente vez se vuelve a aprobar
     a.cerrada = null;
     if (a.cierreAuto) { a.entregaReal = null; a.cierreAuto = false; } // si la eligieron a mano, se respeta
   }
@@ -250,6 +388,8 @@ export function cambiarEstatus(id, nuevo, uId) {
   if (nuevo === 'bloqueado') return { ok: false, pideMotivo: true, motivo: '¿Por qué queda en espera? Es obligatorio.' };
   const dep = dependenciaAbierta(a);
   if (dep && (nuevo === 'en_curso' || nuevo === 'hecho')) return { ok: false, motivo: `Espera a «${dep.titulo}».` };
+  // Daily 4 dic: ninguna tarea se termina sin fecha (sin fecha no se puede medir si llegó a tiempo).
+  if (nuevo === 'hecho' && (a.sinFecha || !a.fecha)) return { ok: false, sinFecha: true, motivo: 'Ponle fecha antes de terminarla.' };
   actualizar(id, { estatus: nuevo }, uId);
   return { ok: true, repite: nuevo === 'hecho' && a.repeticion?.tipo !== 'no' };
 }
@@ -272,7 +412,7 @@ export function alternarFoco(id, uId) {
 export function archivar(id, uId) {
   const a = act(id); if (!a) return;
   a.archivada = ahora(); log(a, uId, 'la archivó');
-  estado.actividades.forEach((x) => { if (x.dependeDe === id) x.dependeDe = null; });
+  estado.actividades.forEach((x) => { if (x.dependeDe === id) x.dependeDe = null; if (x.dependencias?.includes(id)) x.dependencias = x.dependencias.filter((d) => d !== id); });
   guardar();
 }
 export function restaurar(id, uId) { const a = act(id); if (!a) return; a.archivada = null; log(a, uId, 'la restauró'); guardar(); }
@@ -453,7 +593,7 @@ export function acuerdoATarea(mid, kid, uId) {
 // =====================================================================
 // Modo nube (Supabase): mismos datos en memoria, se suben en segundo plano.
 // =====================================================================
-import { cargarTodo, subirDocs, subirAjustes, escucharCambios, actualizarMiPerfil } from './nube.js?v=202612031510';
+import { cargarTodo, subirDocs, subirAjustes, escucharCambios, actualizarMiPerfil } from './nube.js?v=202612041830';
 
 // Colecciones que la base acepta solo después de su SQL; si aún no, se quedan en este navegador sin frenar lo demás.
 const COLECCIONES_RH = new Set(['hitos', 'riesgos', 'areas', 'documentos', 'reportes', 'objetivos', 'equipo']);
@@ -503,7 +643,9 @@ export async function conectarNube(perfil) {
   const y = perfil.id;
   const e = {
     version: 5, creado: hoyISO(), papeleraDias: 30, nube: true,
-    personas: perfiles.filter((p) => p.permiso !== 'pendiente').map(({ id, nombre, corto, puesto, permiso, color, email, foto, comparte_notion_de, poderes, suspendido, creado, bienvenida }) => ({ id, nombre, corto, puesto, permiso, color, email, foto: foto || null, espejoDe: comparte_notion_de || null, poderes: poderes || [], suspendido: !!suspendido, creado: creado || null, bienvenida: bienvenida || null })),
+    // El médico (cuenta más limitada) no sale en las listas del equipo; solo se ve a sí mismo como persona.
+    medicos: perfiles.filter((p) => p.permiso === 'medico').map(({ id, nombre, corto, puesto, color, foto }) => ({ id, nombre, corto, puesto, color, foto: foto || null, permiso: 'medico' })),
+    personas: perfiles.filter((p) => p.permiso !== 'pendiente' && (p.permiso !== 'medico' || p.id === y)).map(({ id, nombre, corto, puesto, permiso, color, email, foto, comparte_notion_de, poderes, suspendido, creado, bienvenida }) => ({ id, nombre, corto, puesto, permiso, color, email, foto: foto || null, espejoDe: comparte_notion_de || null, poderes: poderes || [], suspendido: !!suspendido, creado: creado || null, bienvenida: bienvenida || null })),
     pendientes: perfiles.filter((p) => p.permiso === 'pendiente'),
     clientes: por('clientes'), proyectos: por('proyectos'), actividades: por('actividades'), minutas: por('minutas').sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '')),
     avisos: por('avisos').sort((a, b) => b.cuando.localeCompare(a.cuando)), eventos: por('eventos').sort((a, b) => b.cuando.localeCompare(a.cuando)),
@@ -532,7 +674,8 @@ function detenerNube() {
   nube.activa = false; nube.yo = null; foto = new Map();
 }
 export function refrescarPersonas(perfiles) {
-  estado.personas = perfiles.filter((p) => p.permiso !== 'pendiente').map(({ id, nombre, corto, puesto, permiso, color, email, foto, comparte_notion_de, poderes, suspendido, creado, bienvenida }) => ({ id, nombre, corto, puesto, permiso, color, email, foto: foto || null, espejoDe: comparte_notion_de || null, poderes: poderes || [], suspendido: !!suspendido, creado: creado || null, bienvenida: bienvenida || null }));
+  estado.medicos = perfiles.filter((p) => p.permiso === 'medico').map(({ id, nombre, corto, puesto, color, foto }) => ({ id, nombre, corto, puesto, color, foto: foto || null, permiso: 'medico' }));
+  estado.personas = perfiles.filter((p) => p.permiso !== 'pendiente' && (p.permiso !== 'medico' || p.id === nube.yo)).map(({ id, nombre, corto, puesto, permiso, color, email, foto, comparte_notion_de, poderes, suspendido, creado, bienvenida }) => ({ id, nombre, corto, puesto, permiso, color, email, foto: foto || null, espejoDe: comparte_notion_de || null, poderes: poderes || [], suspendido: !!suspendido, creado: creado || null, bienvenida: bienvenida || null }));
   estado.pendientes = perfiles.filter((p) => p.permiso === 'pendiente');
   oyentes.forEach((f) => f(estado));
 }
@@ -556,6 +699,12 @@ async function subirAhora() {
   for (const [k, s] of foto) {
     const [col, ...r] = k.split(':');
     if (!vistos.has(k) && !SIN_BORRADO.has(col) && !(col === 'equipo' && !equipoEditable(r.join(':')))) { const d = JSON.parse(s); filas.push({ coleccion: col, id: r.join(':'), datos: d, visible_para: visibleParaDoc(col, d), borrado: true, _k: k, _s: null }); }
+  }
+  // Cuenta de médico: solo sube lo que la base le permite (sus tareas, avisos y eventos); lo demás se ignora
+  // para que un cambio automático no bloquee el guardado de lo suyo.
+  if (estado.personas.find((p) => p.id === nube.yo)?.permiso === 'medico') {
+    const ok = (f) => !f.borrado && (f.coleccion === 'avisos' || f.coleccion === 'eventos' || (f.coleccion === 'actividades' && (f.datos.medicos || []).includes(nube.yo)));
+    filas.splice(0, filas.length, ...filas.filter(ok));
   }
   const aj = JSON.stringify(ajustesPropios());
   nube.pendientes = filas.length + (aj !== fotoAjustes ? 1 : 0);
@@ -814,6 +963,47 @@ export function reasignarTareas(de, a, uId) {
   return abiertas.length;
 }
 
+// «Se va del equipo» (3 dic): todo el trabajo abierto de una persona, para repartirlo de una vez.
+// Las terminadas y archivadas no se tocan (quedan a su nombre como historial).
+export function trabajoDe(pid) {
+  const abiertas = vigentes().filter((a) => a.estatus !== 'hecho');
+  return {
+    responsable: abiertas.filter((a) => a.responsable === pid),
+    colabora: abiertas.filter((a) => a.responsable !== pid && (a.colaboradores || []).includes(pid)),
+    proyectos: estado.proyectos.filter((p) => p.responsable === pid && p.fase !== 'terminado' && !p.archivado),
+    clientes: estado.clientes.filter((c) => c.responsable === pid && !c.archivado),
+  };
+}
+// destinos: { idTarea: idPersona }. quitarColabora: lo saca de las tareas donde solo colabora.
+// Un solo aviso por persona que recibe trabajo (no uno por tarea).
+export function salidaEquipo(de, destinos, quitarColabora, uId, motivo) {
+  const quien = persona(de)?.corto || de;
+  const porDestino = {};
+  let movidas = 0, quitadas = 0;
+  for (const [id, a_] of Object.entries(destinos)) {
+    const a = act(id); if (!a || !a_ || a.responsable !== de) continue;
+    a.responsable = a_;
+    a.colaboradores = (a.colaboradores || []).filter((c) => c !== a_ && c !== de);
+    log(a, uId, `reasignó a ${persona(a_)?.corto} (${quien} dejó el equipo)`, motivo);
+    porDestino[a_] = (porDestino[a_] || 0) + 1; movidas++;
+  }
+  if (quitarColabora) {
+    for (const a of estado.actividades) {
+      if (a.archivada || a.estatus === 'hecho' || a.responsable === de || !(a.colaboradores || []).includes(de)) continue;
+      a.colaboradores = a.colaboradores.filter((c) => c !== de);
+      log(a, uId, `quitó a ${quien} de colaboradores (dejó el equipo)`, motivo);
+      quitadas++;
+    }
+  }
+  for (const [para, n] of Object.entries(porDestino)) {
+    if (para !== uId) avisar(para, `Recibiste ${n} ${n === 1 ? 'tarea' : 'tareas'} de ${quien}, que dejó el equipo. Ya están en tu lista.`, null, 'asignacion');
+  }
+  evento(uId, `repartió el trabajo de ${quien}: ${movidas} tareas reasignadas, salió de ${quitadas} como colaborador`);
+  estado.actividades = [...estado.actividades];
+  guardar();
+  return { movidas, quitadas };
+}
+
 // ---------- Objetivos 2027 (banner de Inicio) ----------
 // Un documento «vigente» y una copia por cada publicación (historial: fecha, usuario y valores).
 // Solo el Administrador publica (la base lo hace cumplir con la política del SQL 23).
@@ -933,7 +1123,7 @@ export function revisorDe(m, cuando = Date.now()) {
   return orden[Math.min(turnos, orden.length - 1)];
 }
 export const puedeRevisar = (m, uId) => !m.archivada && (mismaPersona(revisorDe(m), uId) || esAdmin(uId));
-export const porRevisar = (m) => !m.archivada && (m.acuerdos || []).length > 0 && (m.acuerdos || []).some((k) => !k.tarea && k.decision !== 'descartar');
+export const porRevisar = (m) => !m.archivada && (m.acuerdos || []).some((k) => !k.tarea && k.decision !== 'descartar') && !minutaDuplicada(m);
 export function avanceRevision(m) { const l = m.acuerdos || []; return { hechos: l.filter((k) => k.tarea || (k.decision && (!['reformular', 'modificar'].includes(k.decision) || k.confirmado))).length, total: l.length }; }
 export function decidirAcuerdo(mid, kid, cambios, uId) {
   const m = estado.minutas.find((x) => x.id === mid); const k = m?.acuerdos.find((x) => x.id === kid);
@@ -970,6 +1160,66 @@ export function archivarMinuta(mid, uId) {
   evento(uId, `revisó la minuta «${m.titulo}» y creó ${creadas} tareas`, { cliente: m.cliente });
   estado.minutas = [...estado.minutas]; guardar();
   return { ok: true, creadas };
+}
+
+// ---------- Minutas por persona (Daily 4 dic) ----------
+// Cada quien acepta o rechaza SUS acuerdos (los que tienen su nombre); los que no traen a alguien del equipo los decide
+// quien revisa la minuta. Aceptar abre la tarea para llenar todos sus campos y se crea al guardarla.
+// La minuta deja de salirte cuando ya decidiste lo tuyo o la cierras; se archiva sola cuando ya no queda nada abierto.
+const responsableEquipo = (k) => (k.responsable && estado.personas.some((p) => p.id === k.responsable) ? k.responsable : null);
+export const acuerdoAbierto = (k) => !k.tarea && k.decision !== 'descartar';
+export function acuerdoEsMio(m, k, uId) { const r = responsableEquipo(k); return r ? mismaPersona(r, uId) : mismaPersona(revisorDe(m), uId); }
+export const puedeDecidir = (m, k, uId) => !m.archivada && acuerdoAbierto(k) && (acuerdoEsMio(m, k, uId) || esAdmin(uId));
+export const cerradaPara = (m, uId) => Object.keys(m.cerradaPor || {}).some((x) => mismaPersona(x, uId));
+// La misma junta a veces llega dos veces (notas de Gemini y de otra herramienta): se muestra solo la que trae más acuerdos.
+const tituloBase = (t) => String(t || '').replace(/\s+[A-Z][a-z]{2,8}\.? \d{1,2}, \d{4}$/, '').trim().toLowerCase();
+export function minutaDuplicada(m) {
+  if (m.fuente === 'notion') return false;
+  const n = (m.acuerdos || []).length, dia = (m.fecha || '').slice(0, 10), t = tituloBase(m.titulo);
+  return estado.minutas.some((o) => o.id !== m.id && o.fuente !== 'notion' && (o.fecha || '').slice(0, 10) === dia && tituloBase(o.titulo) === t
+    && ((o.acuerdos || []).length > n || ((o.acuerdos || []).length === n && o.id < m.id)));
+}
+export const misAcuerdosAbiertos = (m, uId) => (m.acuerdos || []).filter((k) => acuerdoAbierto(k) && acuerdoEsMio(m, k, uId));
+export const minutaPendientePara = (m, uId) => !m.archivada && !cerradaPara(m, uId) && !minutaDuplicada(m) && misAcuerdosAbiertos(m, uId).length > 0;
+// Borrador de la tarea de un acuerdo: lo que trae la minuta; el panel pide lo que falte (proyecto, tamaño, fecha).
+export function borradorDeAcuerdo(mid, kid, uId) {
+  const m = estado.minutas.find((x) => x.id === mid); const k = m?.acuerdos.find((x) => x.id === kid);
+  if (!k) return null;
+  const resp = responsableEquipo(k) || uId;
+  return { ...nuevaVacia(resp), titulo: k.texto, cliente: m.cliente || 'interno', proyecto: k.proyecto || m.proyecto || null, fecha: k.fecha || hoyISO(),
+    prioridad: k.prioridad || 'media', esfuerzo: 'S', asignadaPor: uId, origen: 'Minuta', minuta: m.id, acuerdo: k.id,
+    notas: [k.detalle, `De la minuta «${m.titulo}»`].filter(Boolean).join('\n') };
+}
+function cierreAutomatico(m, uId) {
+  if (m.archivada || (m.acuerdos || []).some(acuerdoAbierto)) return;
+  m.archivada = ahora(); m.revision = { ...(m.revision || {}), estado: 'archivada', por: uId, actualizada: ahora() };
+  evento(uId, `cerró la minuta «${m.titulo}»`, { cliente: m.cliente });
+}
+function ligarAcuerdo(mid, kid, tid, uId) {
+  const m = estado.minutas.find((x) => x.id === mid); const k = m?.acuerdos.find((x) => x.id === kid);
+  if (!k || k.tarea) return;
+  Object.assign(k, { tarea: tid, decision: 'aceptar', decidio: { por: uId, cuando: ahora() } });
+  cierreAutomatico(m, uId);
+  estado.minutas = [...estado.minutas];
+}
+export function rechazarAcuerdo(mid, kid, uId, deshacer = false) {
+  const m = estado.minutas.find((x) => x.id === mid); const k = m?.acuerdos.find((x) => x.id === kid);
+  if (!k || k.tarea) return { ok: false, motivo: 'Ese acuerdo ya tiene tarea.' };
+  if (!deshacer && !puedeDecidir(m, k, uId)) return { ok: false, motivo: 'Este acuerdo lo decide su responsable.' };
+  if (deshacer) { k.decision = null; k.decidio = null; if (m.archivada && m.revision?.estado === 'archivada' && !m.revision?.sinTareas) { m.archivada = null; m.revision = { ...m.revision, estado: 'borrador' }; } }
+  else { k.decision = 'descartar'; k.decidio = { por: uId, cuando: ahora() }; cierreAutomatico(m, uId); }
+  estado.minutas = [...estado.minutas]; guardar();
+  return { ok: true };
+}
+// «Ya terminé con esta minuta»: deja de salirte. Lo tuyo que no aceptaste queda rechazado.
+export function cerrarMinutaPara(mid, uId) {
+  const m = estado.minutas.find((x) => x.id === mid); if (!m) return { ok: false };
+  let rechazadas = 0;
+  (m.acuerdos || []).forEach((k) => { if (acuerdoAbierto(k) && acuerdoEsMio(m, k, uId)) { k.decision = 'descartar'; k.decidio = { por: uId, cuando: ahora(), alCerrar: true }; rechazadas++; } });
+  m.cerradaPor = { ...(m.cerradaPor || {}), [uId]: ahora() };
+  cierreAutomatico(m, uId);
+  estado.minutas = [...estado.minutas]; guardar();
+  return { ok: true, rechazadas };
 }
 
 // ---------- Privacidad (Fase 6) ----------
@@ -1070,7 +1320,7 @@ export function ponerMantenimiento(activo, mensaje, uId) {
 }
 // Acciones masivas sobre tareas (cada una pasa por las funciones normales, así llega a Notion y queda en su historial).
 export function masivoReasignar(ids, a, uId) { let n = 0; ids.forEach((id) => { const x = act(id); if (x && x.responsable !== a) { actualizar(id, { responsable: a, colaboradores: (x.colaboradores || []).filter((c) => c !== a) }, uId); n++; } }); return n; }
-export function masivoFecha(ids, fecha, motivo, uId) { let n = 0; ids.forEach((id) => { const x = act(id); if (x && fecha && x.fecha !== fecha) { actualizar(id, { fecha }, uId, motivo); n++; } }); return n; }
+export function masivoFecha(ids, fecha, motivo, uId) { let n = 0; ids.forEach((id) => { const x = act(id); if (x && fecha && (x.sinFecha || x.fecha !== fecha)) { actualizar(id, { fecha }, uId, motivo); n++; } }); return n; }
 export function masivoArchivar(ids, uId) { let n = 0; ids.forEach((id) => { if (act(id)) { archivar(id, uId); n++; } }); return n; }
 // Minutas: cambiar a quién le toca revisar, archivar sin crear tareas y reabrir.
 export function cambiarRevisor(mid, pid, uId) {
@@ -1102,6 +1352,7 @@ export const MENU_BASE = [
   { id: 'proyectos', etq: 'Iniciativas estratégicas', corta: 'Iniciativas', href: '#/proyectos', ico: 'proyectos' }, // spec 2 dic: solo trabajo interno
   { id: 'pipeline', etq: 'Pipeline', href: '#/pipeline', ico: 'columnas' },
   { id: 'reportes', etq: 'Reportes', href: '#/reportes', ico: 'documento' },
+  { id: 'operacion', etq: 'Operación', href: '#/operacion', ico: 'grafica', roles: 'admin' }, // Daily 4 dic: tablero tipo Strategic Operations
   { id: 'areas', etq: 'Áreas', grupo: true },
   { id: 'consulta', etq: 'Consulta', grupo: true },
 ];
@@ -1115,7 +1366,9 @@ export function normalizarUI(u) {
   const base = MENU_BASE.map((b) => ({ ...b, ...propio(b), href: b.href, grupo: b.grupo }));
   const orden = guard.map((g) => g.id);
   const extras = guard.filter((g) => g.id.startsWith('l-'));
-  const todos = [...base, ...extras].sort((a, b) => { const ia = orden.indexOf(a.id), ib = orden.indexOf(b.id); return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib); });
+  // Lo nuevo del código que la versión guardada no conoce va junto a la opción que lo precede en la base.
+  const pos = (m) => { const i = orden.indexOf(m.id); if (i >= 0) return i; const k = MENU_BASE.findIndex((b) => b.id === m.id); for (let j = k - 1; j >= 0; j--) { const q = orden.indexOf(MENU_BASE[j].id); if (q >= 0) return q + 0.5; } return 999; };
+  const todos = [...base, ...extras].sort((a, b) => pos(a) - pos(b));
   return { menu: todos.map((m) => ({ roles: 'todos', oculto: false, ...m })), tema: { ...TEMA_BASE, ...(u?.tema || {}) },
     composicion: u?.composicion || {}, bloques: u?.bloques || {}, paginas: u?.paginas || [], reglas: u?.reglas || {}, textos: u?.textos || {} };
 }
@@ -1277,3 +1530,150 @@ export function opcionesPlan() {
 export function ordenFasePlan(f) { return f === 'Completado previo al plan' ? -1 : f === 'Pendiente de definición' ? 98 : /^\d/.test(f) ? parseInt(f, 10) : 50; }
 // Recuerda un cambio de nombre hecho en esta sesión para que la opción vieja no reaparezca en las listas.
 export function recordarNombrePlan(campo, de, a) { estado.planNombres = { ...(estado.planNombres || {}), [campo]: { ...((estado.planNombres || {})[campo] || {}), [de]: a } }; }
+
+// ---------- Fases de cada proyecto (3 dic): orden, nombres y fechas propios ----------
+// Se guardan en el proyecto como fases: [{ nombre, inicio, fin }]. Si el proyecto aún no las organizó,
+// salen de las tareas, ordenadas por el número del nombre. Una fase que usa una tarea y no está en la lista va al final.
+export function fasesProyecto(pid) {
+  const p = estado.proyectos.find((x) => x.id === pid);
+  const usadas = [...new Set(vigentes().filter((a) => a.proyecto === pid && a.fasePlan).map((a) => a.fasePlan))];
+  const propias = (p?.fases || []).filter((f) => f && f.nombre);
+  const nombres = new Set(propias.map((f) => f.nombre));
+  const extra = usadas.filter((f) => !nombres.has(f)).sort((a, b) => ordenFasePlan(a) - ordenFasePlan(b)).map((nombre) => ({ nombre, inicio: null, fin: null }));
+  return [...propias.map((f) => ({ nombre: f.nombre, inicio: f.inicio || null, fin: f.fin || null })), ...extra];
+}
+// Aplica de una vez lo que se editó en «Organizar fases».
+// filas: [{ nombre, orig, inicio, fin }] en el orden nuevo (orig = nombre anterior, null si es nueva).
+// quitar: [{ nombre, destino }]: las tareas de esa fase pasan a destino (null = Sin fase).
+// Pre-venta desde el Portal (Daily 4 dic): una cuenta nueva de un cliente actual sale en
+// Pipeline › Clientes actuales. Manda «Tipo» de Notion si existe; si no, este valor del Portal (la sincronización lo conserva).
+export const tipoEfectivo = (p) => p?.tipo || p?.tipoPortal || (cuentaDe(p)?.estado === 'prospecto' ? 'preventa' : null);
+export function ponerTipoProyecto(pid, tipo, uId) {
+  const p = estado.proyectos.find((x) => x.id === pid); if (!p || p.tipo) return { ok: false, motivo: 'El tipo de este proyecto se cambia en Notion.' };
+  p.tipoPortal = tipo || null;
+  evento(uId, tipo === 'preventa' ? `pasó «${p.nombre}» a pre-venta` : `marcó «${p.nombre}» como proyecto en ejecución`, { cliente: p.cliente });
+  estado.proyectos = [...estado.proyectos]; guardar();
+  return { ok: true };
+}
+export function organizarFases(pid, filas, quitar, uId) {
+  const p = estado.proyectos.find((x) => x.id === pid); if (!p) return { movidas: 0 };
+  const tareas = vigentes().filter((a) => a.proyecto === pid);
+  const renombre = new Map(filas.filter((f) => f.orig && f.orig !== f.nombre).map((f) => [f.orig, f.nombre]));
+  const destino = new Map(quitar.map((q) => [q.nombre, renombre.get(q.destino) || q.destino || null]));
+  let movidas = 0;
+  tareas.forEach((a) => {
+    if (!a.fasePlan) return;
+    const nueva = destino.has(a.fasePlan) ? destino.get(a.fasePlan) : renombre.get(a.fasePlan);
+    if (nueva !== undefined && nueva !== a.fasePlan) { actualizar(a.id, { fasePlan: nueva }, uId); movidas++; }
+  });
+  p.fases = filas.map((f) => ({ nombre: f.nombre, inicio: f.inicio || null, fin: f.fin || null }));
+  estado.proyectos = [...estado.proyectos];
+  evento(uId, `organizó las fases de ${p.nombre}`, { cliente: p.cliente });
+  guardar();
+  return { movidas };
+}
+
+// ---------- Cuenta de médico (3 dic): ve y marca solo las tareas donde lo pusieron como médico ----------
+export const medicos = () => estado.medicos || [];
+export function tareasMedico(uId) { return vigentes().filter((a) => (a.medicos || []).includes(uId)); }
+export function listoMedico(id, uId, listo) {
+  const a = act(id); if (!a) return;
+  a.medicoListo = { ...(a.medicoListo || {}), [uId]: listo ? ahora() : null };
+  log(a, uId, listo ? 'marcó como lista su parte (médico)' : 'reabrió su parte (médico)');
+  if (listo) [a.responsable, a.asignadaPor].filter((x, i, l) => x && x !== uId && l.indexOf(x) === i)
+    .forEach((p) => avisar(p, `${persona(uId)?.corto || 'El médico'} terminó su parte de «${a.titulo}».`, a.id, 'cierre'));
+  estado.actividades = [...estado.actividades];
+  guardar();
+}
+export function comentarMedico(id, uId, texto) {
+  const a = act(id); const t = (texto || '').trim(); if (!a || !t) return;
+  log(a, uId, 'dejó un comentario', t.slice(0, 600));
+  [a.responsable, a.asignadaPor].filter((x, i, l) => x && x !== uId && l.indexOf(x) === i)
+    .forEach((p) => avisar(p, `${persona(uId)?.corto || 'El médico'} comentó en «${a.titulo}»: ${t.slice(0, 120)}`, a.id, 'mencion'));
+  estado.actividades = [...estado.actividades];
+  guardar();
+}
+
+// ---------- Cuentas (Daily 4 dic): Cliente › Cuenta › Proyecto › Tarea ----------
+// Las cuentas viven dentro del cliente (cliente.cuentas) y cada proyecto apunta a la suya (proyecto.cuenta).
+// La sincronización con Notion conserva ambos campos. Una cuenta «prospecto» es una cuenta nueva que aún no ganamos:
+// sus proyectos salen en Pipeline › Clientes actuales.
+export const ESTADOS_CUENTA = [
+  { id: 'activa', nombre: 'Activa' }, { id: 'prospecto', nombre: 'Prospecto' }, { id: 'pausa', nombre: 'En pausa' }, { id: 'sin_relacion', nombre: 'Sin relación activa' },
+];
+export const cuentasDe = (cid) => estado.clientes.find((c) => c.id === cid)?.cuentas || [];
+export const cuentaDe = (p) => (p?.cuenta ? cuentasDe(p.cliente).find((k) => k.id === p.cuenta) || null : null);
+export const puedeOrganizarCliente = (c, uId) => !!c && (esAdmin(uId) || mismaPersona(c.responsable, uId));
+export function guardarCuentas(cid, cuentas, asignacion, uId) {
+  const c = estado.clientes.find((x) => x.id === cid);
+  if (!puedeOrganizarCliente(c, uId)) return { ok: false, motivo: 'Solo el Administrador o el responsable del cliente organizan sus cuentas.' };
+  const limpias = cuentas.filter((k) => (k.nombre || '').trim()).map((k) => ({ id: k.id || uid('k'), nombre: k.nombre.trim().slice(0, 60), estado: k.estado || 'activa', responsable: k.responsable || null }));
+  const ids = new Set(limpias.map((k) => k.id));
+  Object.assign(c, { cuentas: limpias });
+  estado.clientes = [...estado.clientes];
+  let movidos = 0;
+  estado.proyectos.forEach((p) => {
+    if (p.cliente !== cid) return;
+    const nueva = Object.prototype.hasOwnProperty.call(asignacion || {}, p.id) ? asignacion[p.id] : p.cuenta;
+    const valida = nueva && ids.has(nueva) ? nueva : null;
+    if ((p.cuenta || null) !== valida) { p.cuenta = valida; movidos++; }
+  });
+  estado.proyectos = [...estado.proyectos];
+  evento(uId, `organizó las cuentas de ${c.nombre}`, { cliente: cid });
+  guardar();
+  return { ok: true, movidos };
+}
+// Propuesta inicial: cada programa (Programa padre en Notion) se vuelve una cuenta con sus unidades.
+export function cuentasSugeridas(cid) {
+  const ps = estado.proyectos.filter((p) => p.cliente === cid && !String(p.id).startsWith('g-'));
+  const programas = ps.filter((p) => ps.some((u) => u.programa === p.id));
+  const cuentas = programas.map((p) => ({ id: uid('k'), nombre: p.nombre, estado: p.fase === 'terminado' ? 'sin_relacion' : 'activa', responsable: p.responsable || null, de: p.id }));
+  const asignacion = {};
+  ps.forEach((p) => { const k = cuentas.find((x) => x.de === p.id || x.de === p.programa); if (k) asignacion[p.id] = k.id; });
+  return { cuentas: cuentas.map(({ de, ...k }) => k), asignacion };
+}
+
+// Mover un proyecto (Daily 4 dic): a otro cliente, otra cuenta o dentro de otro proyecto. Sus tareas se van con él
+// (cada una pasa por actualizar(), así su cliente también cambia en Notion). El cambio del proyecto en Notion lo hace el servidor.
+export function moverProyectoLocal(pid, { cliente, cuenta, programa }, uId) {
+  const p = estado.proyectos.find((x) => x.id === pid); if (!p) return { ok: false, motivo: 'No encontré el proyecto.' };
+  const antes = p.cliente;
+  Object.assign(p, { cliente, cuenta: cuenta || null, programa: programa || null });
+  const hijos = estado.proyectos.filter((u) => u.programa === pid);
+  hijos.forEach((u) => { if (u.cliente !== cliente) { u.cliente = cliente; u.cuenta = cuenta || null; } });
+  estado.proyectos = [...estado.proyectos];
+  const ids = new Set([pid, ...hijos.map((u) => u.id)]);
+  let tareas = 0;
+  if (antes !== cliente) estado.actividades.filter((a) => ids.has(a.proyecto) && a.cliente !== cliente).forEach((a) => { actualizar(a.id, { cliente }, uId); tareas++; });
+  evento(uId, `movió «${p.nombre}»`, { cliente });
+  guardar();
+  return { ok: true, tareas };
+}
+
+// ---------- Tablero de operación (Daily 4 dic · equivalente a Strategic Operations de Notion) ----------
+// Una sola fuente para los números y sus listas: cada indicador abre exactamente las tareas que cuenta.
+const ultimoMovimiento = (a) => [a.creada, a.cerrada, ...(a.historial || []).map((h) => h.cuando)].filter(Boolean).sort().pop() || '';
+export function huecosDe(a) {
+  const h = [];
+  if (!a.responsable || !estado.personas.some((p) => p.id === a.responsable)) h.push('responsable');
+  if (a.sinFecha || !a.fecha) h.push('fecha');
+  if (!a.proyecto || String(a.proyecto).startsWith('g-')) h.push('proyecto');
+  if (!a.prioridad) h.push('prioridad');
+  return h;
+}
+export function datosOperacion(uId, hoy = hoyISO()) {
+  const todas = vigentes().filter((a) => a.cliente !== 'personal' && visiblePara(a, uId));
+  const abiertas = todas.filter((a) => a.estatus !== 'hecho');
+  const hace7 = sumarDias(hoy, -7), en7 = sumarDias(hoy, 7);
+  const limite7 = new Date(Date.now() - 7 * DIA_MS).toISOString();
+  return {
+    activas: abiertas,
+    vencidas: abiertas.filter((a) => !a.sinFecha && a.fecha < hoy),
+    revision: abiertas.filter((a) => a.estatus === 'esperando'),
+    estancadas: abiertas.filter((a) => ultimoMovimiento(a) < limite7),
+    proximas: abiertas.filter((a) => !a.sinFecha && a.fecha >= hoy && a.fecha <= en7),
+    cerradas: todas.filter((a) => a.estatus === 'hecho' && (a.entregaReal || (a.cerrada || '').slice(0, 10)) >= hace7),
+    huecos: abiertas.filter((a) => huecosDe(a).length),
+    alta: abiertas.filter((a) => a.prioridad === 'alta'),
+  };
+}

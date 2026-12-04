@@ -1,10 +1,10 @@
 // Asistentes para crear: una pregunta a la vez, con guía y sin formularios largos.
 // Sirve para tarea, cliente y proyecto. Enter avanza, Esc cierra, cada respuesta se puede corregir en el resumen.
 import { html, useState, useEffect, useLayoutEffect, useRef } from 'https://unpkg.com/htm@3.1.1/preact/standalone.module.js';
-import { hoyISO, sumarDias, SALUD, CARITAS, COLORES_CLIENTE, PRIORIDADES, ETAPAS_CLIENTE } from './datos.js?v=202612031510';
-import { crear, nuevaVacia, crearCliente, crearProyecto, actualizarCliente } from './store.js?v=202612031510';
-import { colaborador } from './nube.js?v=202612031510';
-import { I, Avatar, LogoCliente, Carita, fechaRelativa, fechaCorta } from './ui.js?v=202612031510';
+import { hoyISO, sumarDias, SALUD, CARITAS, COLORES_CLIENTE, PRIORIDADES, ETAPAS_CLIENTE } from './datos.js?v=202612041830';
+import { crear, nuevaVacia, crearCliente, crearProyecto, actualizarCliente, fasesProyecto, rangoDeFase, fueraDeFase, textoRangoFase } from './store.js?v=202612041830';
+import { colaborador } from './nube.js?v=202612041830';
+import { I, Avatar, LogoCliente, Carita, fechaRelativa, fechaCorta } from './ui.js?v=202612041830';
 
 // ---------- Opciones de fecha que entiende cualquiera ----------
 function opcionesFecha(conSinFecha) {
@@ -47,6 +47,8 @@ export function Asistente({ titulo, pasos, inicial, textoCrear, alCrear, cerrar,
       if (dom !== undefined && dom !== val) { val = dom; setV((x) => ({ ...x, [paso.id]: dom })); }
     }
     if (!listo(paso, val)) { setError(paso.falta || 'Responde para seguir.'); return; }
+    const problema = paso.revisar?.(val, v);
+    if (problema) { setError(problema); return; }
     ir(i + 1);
   };
   const elegir = (val) => { setV((x) => ({ ...x, [paso.id]: val })); setTimeout(() => siguiente(val), 170); };
@@ -85,7 +87,7 @@ export function Asistente({ titulo, pasos, inicial, textoCrear, alCrear, cerrar,
             ${Vista && html`<div class="asis-vista"><${Vista} v=${v} /></div>`}
             <ul class="asis-resumen">${activos.map((p, k) => html`<li key=${p.id}><button onClick=${() => ir(k)}><span>${p.corto}</span><b>${p.resumen(v[p.id], v) || '—'}</b>${I('flecha', 'rot-180')}</button></li>`)}</ul>`
           : html`<h2 class="asis-q">${paso.pregunta}</h2>
-            ${paso.ayuda && html`<p class="asis-ayuda">${paso.ayuda}</p>`}
+            ${(typeof paso.ayuda === 'function' ? paso.ayuda(v) : paso.ayuda) && html`<p class="asis-ayuda">${typeof paso.ayuda === 'function' ? paso.ayuda(v) : paso.ayuda}</p>`}
             <${Campo} paso=${paso} valor=${v[paso.id]} todo=${v} poner=${(val) => { setError(''); setV((x) => ({ ...x, [paso.id]: val })); }} elegir=${elegir} />
             ${error && html`<p class="asis-error" role="alert">${I('alerta')}${error}</p>`}`}
       </div>
@@ -109,14 +111,17 @@ function Campo({ paso, valor, todo, poner, elegir }) {
   </div>`;
   if (t === 'opciones') {
     const ops = typeof paso.opciones === 'function' ? paso.opciones(todo) : paso.opciones;
-    return html`<div class="asis-ops" role="radiogroup">${ops.map((o, k) => html`<button key=${o.id} ref=${k === 0 ? ref : null} role="radio" aria-label=${o.nombre + (o.sub ? ", " + o.sub : "")} aria-checked=${valor === o.id} class="asis-op" style=${o.color ? `--c:${o.color}` : ''} onClick=${() => elegir(o.id)}>
+    // El foco va a la opción ya elegida (p. ej. el cliente y proyecto donde estás); así Enter la conserva en vez de cambiarla por la primera.
+    const foco = Math.max(0, ops.findIndex((o) => o.id === valor));
+    return html`<div class="asis-ops" role="radiogroup">${ops.map((o, k) => html`<button key=${o.id} ref=${k === foco ? ref : null} role="radio" aria-label=${o.nombre + (o.sub ? ", " + o.sub : "")} aria-checked=${valor === o.id} class="asis-op" style=${o.color ? `--c:${o.color}` : ''} onClick=${() => elegir(o.id)}>
       ${o.color && html`<i class="bolita"></i>`}${o.persona && html`<${Avatar} p=${o.persona} grande />`}<span>${o.nombre}</span>${o.sub && html`<small>${o.sub}</small>`}</button>`)}</div>`;
   }
   if (t === 'fecha') {
     const ops = opcionesFecha(paso.sinFecha);
     const otra = valor && !ops.some((o) => o.id === valor);
+    const foco = Math.max(0, ops.findIndex((o) => o.id === valor));
     return html`<div class="asis-ops fechas" role="radiogroup">
-      ${ops.map((o, k) => html`<button key=${o.id || 'sin'} ref=${k === 0 ? ref : null} role="radio" aria-checked=${valor === o.id} class="asis-op" onClick=${() => elegir(o.id)}>
+      ${ops.map((o, k) => html`<button key=${o.id || 'sin'} ref=${k === foco ? ref : null} role="radio" aria-checked=${valor === o.id} class="asis-op" onClick=${() => elegir(o.id)}>
         <span>${o.nombre}</span>${o.id && html`<small>${fechaCorta(o.id)}</small>`}</button>`)}
       <label class=${'asis-op otra' + (otra ? ' sel' : '')}><span>Otra fecha</span><input type="date" value=${otra ? valor : ''} min=${hoyISO()} onChange=${(e) => e.target.value && poner(e.target.value)} /></label>
     </div>`;
@@ -136,6 +141,11 @@ export function AsistenteTarea({ ctx, inicial = {}, cerrar }) {
   const proyectosDe = (cid) => db.proyectos.filter((p) => p.cliente === cid);
   const esPersonal = (cid) => cid === 'personal' || !!db.clientes.find((c) => c.id === cid)?.privado;
   const nombreP = (id) => db.personas.find((p) => p.id === id)?.corto;
+  // Fases que ya usa el proyecto: si tiene, la tarea nueva se pone en una (si no, quedaba escondida en «Sin fase»).
+  const fasesDe = (pid) => fasesProyecto(pid).map((f) => f.nombre);
+  // El proyecto y la fase tal como se guardarán (igual que en alCrear).
+  const proyectoFinal = (v) => (v.proyecto && proyectosDe(v.cliente).some((p) => p.id === v.proyecto) ? v.proyecto : 'g-' + v.cliente);
+  const faseFinal = (v) => (fasesDe(proyectoFinal(v)).includes(v.fasePlan) ? v.fasePlan : null);
   const pasos = [
     { id: 'titulo', tipo: 'texto', corto: 'Tarea', pregunta: '¿Qué hay que hacer?', ayuda: 'Empieza con un verbo, así se entiende sola.', placeholder: 'Ej. Enviar el reporte de noviembre',
       sugerencias: ['Enviar', 'Revisar', 'Llamar a', 'Preparar'], falta: 'Escribe qué hay que hacer.', resumen: (x) => x?.trim() },
@@ -147,9 +157,17 @@ export function AsistenteTarea({ ctx, inicial = {}, cerrar }) {
       opciones: (v) => { const l = proyectosDe(v.cliente).filter((p) => p.fase !== 'terminado' && !p.id.startsWith('g-')).map((p) => ({ id: p.id, nombre: p.nombre }));
         return [...l, { id: '__nuevo', nombre: '+ Crear un proyecto nuevo' }]; },
       resumen: (x) => db.proyectos.find((p) => p.id === x)?.nombre },
+    { id: 'fasePlan', tipo: 'opciones', corto: 'Fase', pregunta: '¿En qué fase va?', ayuda: 'Así aparece dentro de esa fase en el proyecto.', falta: 'Elige la fase.',
+      si: (v) => !esPersonal(v.cliente) && fasesDe(v.proyecto).length > 0,
+      opciones: (v) => [...fasesDe(v.proyecto).map((f) => ({ id: f, nombre: f })), { id: '__sin', nombre: 'Sin fase' }],
+      resumen: (x) => (x === '__sin' ? 'Sin fase' : x) },
     { id: 'responsable', tipo: 'opciones', corto: 'Quién', pregunta: '¿Quién la hace?', ayuda: 'Le llega un aviso si no eres tú.',
       opciones: db.personas.map((p) => ({ id: p.id, nombre: p.id === yo ? 'Yo' : p.corto, sub: p.puesto, persona: p })), resumen: (x) => (x === yo ? 'Yo' : nombreP(x)) },
-    { id: 'fecha', tipo: 'fecha', corto: 'Para cuándo', pregunta: '¿Para cuándo?', falta: 'Elige una fecha.', resumen: (x) => fechaRelativa(x) },
+    { id: 'fecha', tipo: 'fecha', corto: 'Para cuándo', pregunta: '¿Para cuándo?', falta: 'Elige una fecha.', resumen: (x) => fechaRelativa(x),
+      // Fechas por fase: si la fase tiene fechas, la tarea debe caer dentro.
+      ayuda: (v) => { const r = rangoDeFase(proyectoFinal(v), faseFinal(v)); return r ? `La fase «${faseFinal(v)}» va del ${textoRangoFase(r).replace(' – ', ' al ')}.` : null; },
+      rango: (v) => rangoDeFase(proyectoFinal(v), faseFinal(v)),
+      revisar: (x, v) => fueraDeFase({ fecha: x, proyecto: proyectoFinal(v), fasePlan: faseFinal(v) }) },
     { id: 'prioridad', tipo: 'opciones', corto: 'Prioridad', pregunta: '¿Qué tan urgente es?', falta: 'Elige una prioridad.',
       opciones: PRIORIDADES.map((p) => ({ id: p.id, nombre: p.nombre })), resumen: (x) => PRIORIDADES.find((p) => p.id === x)?.nombre },
   ];
@@ -164,7 +182,8 @@ export function AsistenteTarea({ ctx, inicial = {}, cerrar }) {
     alCrear=${(v) => {
       if (v.proyecto === '__nuevo') { ctx.toast('Crea el proyecto y luego la tarea'); return setTimeout(() => ctx.crear('proyecto', { cliente: v.cliente }), 50); }
       const proyecto = v.proyecto && proyectosDe(v.cliente).some((p) => p.id === v.proyecto) ? v.proyecto : 'g-' + v.cliente;
-      const a = crear(nuevaVacia(v.responsable, { titulo: v.titulo.trim(), cliente: v.cliente, proyecto, fecha: v.fecha, prioridad: v.prioridad || 'media', esfuerzo: 'S', asignadaPor: yo }), yo);
+      const fasePlan = fasesDe(proyecto).includes(v.fasePlan) ? v.fasePlan : null;
+      const a = crear(nuevaVacia(v.responsable, { titulo: v.titulo.trim(), cliente: v.cliente, proyecto, fasePlan, fecha: v.fecha, prioridad: v.prioridad || 'media', esfuerzo: 'S', asignadaPor: yo }), yo);
       ctx.setUltimoCliente(v.cliente);
       ctx.toast(a.responsable === yo ? 'Tarea creada' : `Tarea creada para ${nombreP(a.responsable)}`, { texto: 'Ver', f: () => ctx.abrir(a.id) });
     }} />`;
@@ -222,7 +241,8 @@ export function MenuCrear({ elegir, cerrar, proyecto = null, cliente = null }) {
   const ref = useRef();
   useEffect(() => {
     ref.current?.querySelector('button')?.focus();
-    const f = (e) => { if (ref.current && !ref.current.contains(e.target)) cerrar(); };
+    // Hay dos menús montados (escritorio y celular, uno oculto): un clic dentro de cualquiera de ellos, o en su botón, no lo cierra.
+    const f = (e) => { if (ref.current && !ref.current.contains(e.target) && !e.target.closest?.('.menu-crear, .fab-mas, .dock-mas')) cerrar(); };
     const k = (e) => { if (e.key === 'Escape') cerrar(); };
     setTimeout(() => addEventListener('pointerdown', f), 0);
     addEventListener('keydown', k);
