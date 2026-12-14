@@ -45,7 +45,7 @@ export function AppMedico({ db, yo, toast, salir }) {
     </li>`;
   };
 
-  return html`<div class="md">
+  return html`<div class="md medico-cuenta">
     <header class="md-top">
       <div><p class="md-hola">Hola, ${yoP?.corto || yoP?.nombre || 'doctor'}</p>
         <h1>${pendientes.length ? `Tienes ${pendientes.length} ${pendientes.length === 1 ? 'pendiente' : 'pendientes'}` : 'No tienes pendientes'}</h1></div>
